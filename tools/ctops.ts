@@ -90,6 +90,10 @@ async function layer(id: string, tier: number, needs: string[], body: () => Prom
 async function hygiene() {
   const v = sh(["clang", "--version"]).out.split("\n")[0] ?? "";
   if (!v.includes(cfg.toolchain.pin)) return { outcome: "fail" as Outcome, detail: `toolchain: '${v}' is not the pinned '${cfg.toolchain.pin}'` };
+  if (cfg.toolchain.analysis_cc && cfg.toolchain.analysis_pin) {
+    const av = sh([cfg.toolchain.analysis_cc, "--version"]).out.split("\n")[0] ?? "";
+    if (!av.includes(cfg.toolchain.analysis_pin)) return { outcome: "fail" as Outcome, detail: `analysis toolchain: '${av}' is not the pinned '${cfg.toolchain.analysis_pin}'` };
+  }
   for (const f of prodFiles) if (!existsSync(f)) return { outcome: "fail" as Outcome, detail: `c-tops.yaml names ${f}, which does not exist` };
   if (!which("clang-format")) return { outcome: "tool-missing" as Outcome, detail: "clang-format not found (brew install clang-format)" };
   const files = ["examples", "src", "include", "tests"].flatMap((d) => readdirSync(d).filter((f) => /\.[ch]$/.test(f)).map((f) => join(d, f)));
@@ -189,42 +193,23 @@ async function coverage() {
     : { outcome: "pass" as Outcome, detail: `every module at or above its class floor (lowest ${Math.min(...Object.values(per)).toFixed(1)}%)`, metrics: per };
 }
 
-// ---------------------------------------------------------------- 5. CRAP
-// comp(f) = 1 + if + for + while + do + case + ?: + && + || ; an `if (…) goto
-// label;` with no else weighs 0 (single-exit cleanup is the cure C-POIRE asks
-// for and must not be charged for: Go-TOPS's error-guard discount, in C).
+// ---------------------------------------------------------------- 5. CRAP (from carat.facts/1)
+function factsOf(file: string) {
+  const out = `build/facts/${file.replace(/[/.]/g, "_")}.facts.json`;
+  if (!existsSync(out)) {
+    mkdirSync("build/facts", { recursive: true });
+    const cc = cfg.toolchain?.analysis_cc ?? "/opt/homebrew/opt/llvm@23/bin/clang";
+    sh([cc, STD, ...INC, "-O0", ...GUARDS, "-fplugin=extractor/carat_extract.dylib", "-fpass-plugin=extractor/carat_extract.dylib", "-S", "-emit-llvm", "-o", "/dev/null", file], { env: { CARAT_FACTS_OUT: out } });
+  }
+  return JSON.parse(readFileSync(out, "utf8"));
+}
 function complexity(file: string): Map<string, { comp: number; line: number }> {
-  const ast = JSON.parse(sh(["clang", STD, ...INC, "-fsyntax-only", "-Xclang", "-ast-dump=json", file]).out);
+  const doc = factsOf(file);
   const out = new Map<string, { comp: number; line: number }>();
-  let last = file, line = 0;
-  const touch = (loc: any) => {
-    if (!loc || typeof loc !== "object") return;
-    for (const k of ["spellingLoc", "expansionLoc"]) touch(loc[k]);
-    if (typeof loc.file === "string") last = loc.file;
-    if (typeof loc.line === "number") line = loc.line;
-  };
-  const isGotoGuard = (n: any) => n.kind === "IfStmt" && !n.hasElse && (() => {
-    const then = n.inner?.[n.inner.length - 1];
-    return then?.kind === "GotoStmt" || (then?.kind === "CompoundStmt" && then.inner?.length === 1 && then.inner[0].kind === "GotoStmt");
-  })();
-  const count = (n: any): number => {
-    if (!n || typeof n !== "object") return 0;
-    let c = 0;
-    if (["IfStmt", "ForStmt", "WhileStmt", "DoStmt", "CaseStmt", "ConditionalOperator"].includes(n.kind) && !isGotoGuard(n)) c++;
-    if (n.kind === "BinaryOperator" && (n.opcode === "&&" || n.opcode === "||")) c++;
-    return c + (n.inner ?? []).reduce((s: number, ch: any) => s + count(ch), 0);
-  };
-  const walk = (n: any) => {
-    if (!n || typeof n !== "object") return;
-    touch(n.loc); touch(n.range?.begin);
-    if (n.kind === "FunctionDecl" && n.inner?.some((c: any) => c.kind === "CompoundStmt") && last === file) {
-      out.set(n.name, { comp: 1 + count(n.inner.find((c: any) => c.kind === "CompoundStmt")), line });
-      touch(n.range?.end);
-      return;
-    }
-    for (const c of n.inner ?? []) walk(c);
-  };
-  walk(ast);
+  for (const fn of doc.functions ?? []) {
+    if (fn.defined && fn.file === file && fn.body_range)
+      out.set(fn.name, { comp: fn.complexity, line: fn.body_range.start_line });
+  }
   return out;
 }
 async function crap() {
@@ -248,28 +233,14 @@ async function crap() {
 // ---------------------------------------------------------------- 6. mutation (Go-TOPS §6.4 mutator set)
 type Mutant = { file: string; line: number; col: number; mutator: string; from: string; to: string };
 function bodyLines(file: string): Map<number, number> {
-  const ast = JSON.parse(sh(["clang", STD, ...INC, "-fsyntax-only", "-Xclang", "-ast-dump=json", file]).out);
+  const doc = factsOf(file);
   const lines = new Map<number, number>(); /* line -> first mutable column */
-  let last = file, line = 0, col = 0;
-  const pos = (loc: any) => {
-    if (!loc || typeof loc !== "object") return line;
-    if (loc.expansionLoc) return pos(loc.expansionLoc);
-    if (typeof loc.file === "string") last = loc.file;
-    if (typeof loc.line === "number") line = loc.line;
-    if (typeof loc.col === "number") col = loc.col;
-    return line;
-  };
-  const walk = (n: any) => {
-    if (!n || typeof n !== "object") return;
-    pos(n.loc); pos(n.range?.begin);
-    const body = n.kind === "FunctionDecl" ? n.inner?.find((c: any) => c.kind === "CompoundStmt") : undefined;
-    if (body && last === file) {
-      const a = pos(body.range.begin), ac = col, b = pos(body.range.end);
+  for (const fn of doc.functions ?? []) {
+    if (fn.defined && fn.file === file && fn.body_range) {
+      const { start_line: a, start_col: ac, end_line: b } = fn.body_range;
       for (let i = a; i <= b; i++) lines.set(i, i === a ? ac : 0);
     }
-    for (const c of n.inner ?? []) walk(c);
-  };
-  walk(ast);
+  }
   return lines;
 }
 function mutantsOf(file: string, scope: Map<number, number>): Mutant[] {
