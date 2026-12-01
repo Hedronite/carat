@@ -56,10 +56,10 @@ gate:
 	bun tools/ctops.ts gate
 
 check:
-	bun tools/carat.ts check
+	./build/carat check
 
 prove:
-	bun tools/carat.ts prove --stale
+	./build/carat prove --stale
 
 clean:
 	rm -rf build

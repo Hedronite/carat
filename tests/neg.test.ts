@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 
 const run = (args: string[]) => {
-  const p = Bun.spawnSync(["bun", "tools/carat.ts", "check", "--json", ...args], { cwd: `${import.meta.dir}/..` });
+  const p = Bun.spawnSync(["./build/carat", "check", "--json", ...args], { cwd: `${import.meta.dir}/..` });
   return { code: p.exitCode, diags: p.stdout.toString().trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) };
 };
 
@@ -107,10 +107,10 @@ test("datum hash tracks macros, floors with static_assert, used/referenced vars,
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const hashOf = (f: string) =>
-    Bun.spawnSync(["bun", "tools/carat.ts", "datum", "hash", f], { cwd: `${import.meta.dir}/..` }).stdout.toString().trim().split(/\s+/)[0];
+    Bun.spawnSync(["./build/carat", "datum", "hash", f], { cwd: `${import.meta.dir}/..` }).stdout.toString().trim().split(/\s+/)[0];
   const itemsOf = (f: string) =>
     Object.fromEntries(
-      Bun.spawnSync(["bun", "tools/carat.ts", "datum", "items", f], { cwd: `${import.meta.dir}/..` })
+      Bun.spawnSync(["./build/carat", "datum", "items", f], { cwd: `${import.meta.dir}/..` })
         .stdout.toString().trim().split("\n").filter(Boolean).map((l) => { const p = l.split(/\s+/); return [p[2]!, p[0]!]; }),
     );
   writeFileSync(`${dir}/m1.h`, `#ifndef M_H\n#define M_H\n#include "carat.h"\n#define M_X(a) ((int)(a))\nint m_f(int x);\n#endif\n`);
