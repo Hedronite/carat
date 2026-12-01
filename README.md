@@ -265,4 +265,4 @@ web/          the web and pure modi (wasm32)
 
 A change is done when `make gate` passes. Run `bun test` for the fixtures and `bun tools/carat.ts check` for the rules while you work. A new rule needs a fixture in `neg/` that it catches and a control that it lets through. A new law goes in the datum, beside the function it pins.
 
-Reviews that break something are the most useful kind. §19 of the [specification](docs/CARAT.md) lists what to attack first.
+Reviews that break something are the most useful kind. §20 of the [specification](docs/CARAT.md) lists what to attack first.
