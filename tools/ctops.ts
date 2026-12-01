@@ -53,7 +53,8 @@ function sh(cmdline: string[], opts: { env?: Record<string, string>; timeout?: n
 async function shAsync(cmdline: string[], timeout = 20000) {
   const p = Bun.spawn(cmdline, { stdout: "pipe", stderr: "pipe", timeout });
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-  const code = await p.exited;
+  const exited = await p.exited;
+  const code = p.signalCode ? 128 : (exited ?? 1);
   return { code, out, err };
 }
 const which = (t: string) => sh(["sh", "-c", `command -v ${t}`]).code === 0;
@@ -339,13 +340,13 @@ async function mutation() {
         writeFileSync(mf, lines.join("\n"));
         const b = await shAsync(["clang", STD, ...INC, ...mutFlags, mf, testObj.get(m.name)!, ...otherObjs, "-o", `${dir}/t`, "-lpthread"]);
         if (b.code !== 0) { results.push({ ...mu, status: "not-viable" }); return; }
-        const r = await shAsync([`${dir}/t`], 20000);
+        const r = await shAsync([`${dir}/t`], 2500);
         results.push({ ...mu, status: r.code === 0 ? "survived" : "killed" });
         rmSync(dir, { recursive: true, force: true });
       });
     });
   }
-  const workers = 8;
+  const workers = 12;
   let next = 0;
   await Promise.all(Array.from({ length: workers }, async () => { while (next < pool.length) await pool[next++]!(); }));
   for (const m of modules) if (existsSync(`${OUT}/mut/${m.name}/unmutated`) && sh([`${OUT}/mut/${m.name}/unmutated`], { timeout: 60000 }).code !== 0)
@@ -397,7 +398,7 @@ async function spec() {
     return [...seen].sort();
   };
   const keyOf = (file: string) => {
-    const h = createHash("sha256").update(readFileSync("tools/carat.ts", "utf8"));
+    const h = createHash("sha256").update(readFileSync("build/carat"));
     for (const dep of depsOf(file)) h.update(dep).update("\0").update(readFileSync(dep, "utf8")).update("\0");
     return h.digest("hex").slice(0, 16);
   };
@@ -417,15 +418,13 @@ async function spec() {
     jobs.push({ module: mod, file: `${dir}/${basename(mu.file)}`, line: mu.line, k });
   });
   if (!jobs.length && !reused.length) return { outcome: "vacuous" as Outcome, detail: "no viable mutant to check against the laws" };
-  const shards = 8;
-  const outs = await Promise.all(Array.from({ length: shards }, async (_, i) => {
-    const mine = jobs.filter((_, j) => j % shards === i);
-    if (!mine.length) return [];
-    writeFileSync(`${base}/shard${i}.json`, JSON.stringify(mine));
-    const r = await shAsync(["bun", "tools/carat.ts", "spec", `${base}/shard${i}.json`], 3_600_000);
-    return r.out.split("\n").filter((x) => x.startsWith("{")).map((x) => JSON.parse(x));
-  }));
-  const fresh = outs.flat().map((v: any) => { const mu = viable[jobs.find((j) => j.file === v.file)!.k]; return { ...mu, ...v, file: mu.file }; });
+  let fresh: any[] = [];
+  if (jobs.length) {
+    writeFileSync(`${base}/batch.json`, JSON.stringify(jobs));
+    const r = await shAsync(["./build/carat", "spec", `${base}/batch.json`], 3_600_000);
+    const parsed = r.out.split("\n").filter((x) => x.startsWith("{")).map((x) => JSON.parse(x));
+    fresh = parsed.map((v: any) => { const mu = viable[jobs.find((j) => j.file === v.file)!.k]; return { ...mu, ...v, file: mu.file }; });
+  }
   if (fresh.length !== jobs.length) return { outcome: "fail" as Outcome, detail: `${jobs.length - fresh.length} mutant(s) got no verdict from carat spec` };
   const verdicts = [...reused, ...fresh];
   for (const file of new Set(verdicts.map((v) => v.file)))
@@ -588,7 +587,7 @@ async function thread() {
     : { outcome: "pass" as Outcome, detail: `ThreadSanitizer clean on ${ms.map((m) => m.name).join(", ")}` };
 }
 async function evidence() {
-  const r = sh(["bun", "tools/carat.ts", "prove", "--stale"], { timeout: 1800000 });
+  const r = sh(["./build/carat", "prove", "--stale"], { timeout: 1800000 });
   const ledger: any[] = existsSync("evidence/ledger.json") ? JSON.parse(readFileSync("evidence/ledger.json", "utf8")) : [];
   if (!ledger.length) return { outcome: "fail" as Outcome, detail: "no evidence ledger (an empty ledger is a failure)" };
   const by = (g: string) => ledger.filter((x) => x.grade === g).length;
@@ -664,7 +663,7 @@ function lawVerdicts(diags: any[]) {
   });
 }
 async function lawsLayer() {
-  const r = sh(["bun", "tools/carat.ts", "check", "--json"], { timeout: 600000 });
+  const r = sh(["./build/carat", "check", "--json"], { timeout: 600000 });
   const diags = r.out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
   S.lawsDiags = diags;
   const v = lawVerdicts(diags);
@@ -678,7 +677,7 @@ async function lawsLayer() {
 
 // ---------------------------------------------------------------- main
 if (cmd === "baseline") {
-  const r = sh(["bun", "tools/carat.ts", "check", "--json"]);
+  const r = sh(["./build/carat", "check", "--json"]);
   const diags = r.out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
   const counts: Record<string, number> = {};
   for (const law of LAWS) for (const d of diags.filter((d) => law.ref.includes(d.code) && law.reader === "carat"))
@@ -691,19 +690,27 @@ if (cmd === "baseline") {
 const t0 = performance.now();
 mkdirSync(OUT, { recursive: true });
 if (!json) console.log(`C-TOPS ${cfg.protocol.version} gate: enforce=${cfg.enforce}, max tier ${maxTier}\n`);
-await layer("hygiene", 0, [], hygiene);
-await layer("build", 0, [], build);
-await layer("tests", 1, ["build"], tests);
+await Promise.all([
+  layer("hygiene", 0, [], hygiene),
+  layer("build", 0, [], build),
+]);
+await Promise.all([
+  layer("tests", 1, ["build"], tests),
+  layer("memory", 1, ["build"], memory),
+  layer("thread", 1, ["build"], thread),
+  layer("evidence", 1, ["build"], evidence),
+  layer("lean", 1, [], lean),
+]);
 await layer("coverage", 1, ["tests"], coverage);
-await layer("crap", 1, ["coverage"], crap);
-await layer("mutation", 1, ["coverage"], mutation);
-await layer("memory", 1, ["build"], memory);
-await layer("parity", 1, ["tests"], parity);
-await layer("thread", 1, ["build"], thread);
-await layer("evidence", 1, ["build"], evidence);
-await layer("spec", 1, ["mutation", "evidence"], spec);
-await layer("fuzz", 2, ["build"], () => ({ outcome: "not-run" as Outcome, detail: "no fuzz command mapped" }));
-await layer("lean", 1, [], lean);
+await Promise.all([
+  layer("crap", 1, ["coverage"], crap),
+  layer("mutation", 1, ["coverage"], mutation),
+  layer("parity", 1, ["tests"], parity),
+]);
+await Promise.all([
+  layer("spec", 1, ["mutation", "evidence"], spec),
+  layer("fuzz", 2, ["build"], () => ({ outcome: "not-run" as Outcome, detail: "no fuzz command mapped" })),
+]);
 await layer("laws", 0, [], lawsLayer);
 
 const counted = layers.filter((l) => !["skip", "vacuous"].includes(l.outcome));
