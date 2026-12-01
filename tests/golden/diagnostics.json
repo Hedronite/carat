@@ -1,0 +1,1308 @@
+{
+  "project": {
+    "exitCode": 0,
+    "diags": []
+  },
+  "neg": {
+    "exitCode": 1,
+    "diags": [
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-COST-001",
+        "module": "neg",
+        "fn": "neg_alloc",
+        "message": "cost ceiling alloc=0 exceeded: measured 1 (malloc() in neg_alloc)",
+        "patch": "raise to alloc=1 (a weakening: needs a signature) or remove the cost",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "neg",
+        "fn": "neg_alloc",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-AUTH-001",
+        "module": "neg",
+        "fn": "neg_ambient",
+        "message": "ambient authority: puts() in neg_ambient reaches the OS (out) outside a capability",
+        "patch": "take a carat_cap_out parameter and call its capability function",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "neg",
+        "fn": "neg_ambient",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-AUTH-002",
+        "module": "neg",
+        "fn": "neg_uses",
+        "message": "uses [clock] exceeds the datum's ceiling uses []",
+        "patch": "CARAT_USES(\"clock\") (a weakening: needs a signature)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "neg",
+        "fn": "neg_uses",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "neg",
+        "fn": "neg_label",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-CONC-001",
+        "module": "neg",
+        "fn": "neg_tier",
+        "message": "concurrency ceiling 'sequential' exceeded: measured 'tasks'",
+        "patch": "CARAT_CONCURRENCY(\"tasks\") (a weakening: needs a signature)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "neg",
+        "fn": "neg_private",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "neg",
+        "fn": "neg_recurse",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-STACK-001",
+        "module": "neg",
+        "fn": "neg_recurse",
+        "message": "stack: bounded, but call cycle through neg_recurse is reachable",
+        "patch": "remove the cycle or the indirect call",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-COST-001",
+        "module": "neg",
+        "fn": "neg_dispatch",
+        "message": "cost ceiling dispatch=0 exceeded: measured 1 (1 indirect call(s) in neg_dispatch)",
+        "patch": "raise to dispatch=1 (a weakening: needs a signature) or remove the cost",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "neg",
+        "fn": "neg_dispatch",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-CONC-002",
+        "module": "neg",
+        "fn": "neg_raw_thread",
+        "message": "unstructured concurrency: pthread_create() in neg_raw_thread; a thread with no owner and no end",
+        "patch": "use carat_scope_spawn inside a carat_scope",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-CONC-001",
+        "module": "neg",
+        "fn": "neg_raw_thread",
+        "message": "concurrency ceiling 'tasks' (default) exceeded: measured 'atomic'",
+        "patch": "CARAT_CONCURRENCY(\"atomic\") (a weakening: needs a signature)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-AUTH-003",
+        "module": "neg",
+        "fn": "neg_grant",
+        "message": "carat_grant_clock() creates a capability; only main may grant",
+        "patch": "take the capability as a parameter",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "neg",
+        "fn": "neg_grant",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "neg",
+        "fn": "neg_parser",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PARSE-001",
+        "module": "neg",
+        "fn": "neg_parser",
+        "message": "a parser must be total",
+        "patch": "add CARAT_TOTAL",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-COST-001",
+        "module": "neg",
+        "fn": "neg_foreign",
+        "message": "cost ceiling alloc=0 exceeded: measured unbounded",
+        "patch": "declare a alloc ceiling in the callee's datum, or raise this one",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "neg",
+        "fn": "neg_foreign",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-FFI-001",
+        "module": "neg",
+        "fn": "neg_foreign",
+        "message": "__strlcpy_chk has no datum (no entry in the libc types table)",
+        "patch": "add the function to the foreign datum table, or wrap it in a capability",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-I-001",
+        "module": "neg",
+        "fn": "neg_alloc",
+        "message": "NULL in neg_alloc: the C23 floor spells it nullptr",
+        "patch": "nullptr",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-LABEL-001",
+        "module": "neg",
+        "fn": "neg_label",
+        "message": "'_len' of an Untrusted value read in neg_label, which is not a parser",
+        "patch": "move the read into a CARAT_PARSER function and pass its result",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-I-001",
+        "module": "neg",
+        "fn": "neg_tier",
+        "message": "NULL in neg_tier: the C23 floor spells it nullptr",
+        "patch": "nullptr",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-001",
+        "module": "neg",
+        "fn": "neg_private",
+        "message": "private field '_tokens' of ratelimit_bucket read in neg_private (module neg); it belongs to ratelimit",
+        "patch": "call ratelimit's observer instead",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-I-001",
+        "module": "neg",
+        "fn": "neg_raw_thread",
+        "message": "NULL in neg_raw_thread: the C23 floor spells it nullptr",
+        "patch": "nullptr",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-I-001",
+        "module": "neg",
+        "fn": "neg_foreign",
+        "message": "NULL in neg_foreign: the C23 floor spells it nullptr",
+        "patch": "nullptr",
+        "severity": "note"
+      }
+    ]
+  },
+  "forge": {
+    "exitCode": 1,
+    "diags": [
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge",
+        "fn": "forge_designated",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge",
+        "fn": "forge_positional",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge",
+        "fn": "forge_memset",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge",
+        "fn": "forge_cast",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge",
+        "fn": "forge_launder",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge",
+        "fn": "forge_union",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-002",
+        "module": "forge",
+        "fn": "forge_designated",
+        "message": "a carat_cap_out is built by an initializer in forge_designated; only carat may construct it",
+        "patch": "obtain it from carat's constructor or grant",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-002",
+        "module": "forge",
+        "fn": "forge_positional",
+        "message": "a carat_cap_out is built by an initializer in forge_positional; only carat may construct it",
+        "patch": "obtain it from carat's constructor or grant",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-004",
+        "module": "forge",
+        "fn": "forge_memset",
+        "message": "a pointer to carat_cap_out is erased to void* in forge_memset",
+        "patch": "pass it only to carat's functions",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-003",
+        "module": "forge",
+        "fn": "forge_cast",
+        "message": "a cast in forge_cast converts a pointer to carat_cap_out, forging or laundering it",
+        "patch": "no casts through carat's private types",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALLOW-002",
+        "module": "forge",
+        "fn": "forge_cast",
+        "message": "a BitCast cast from 'int *' to 'carat_cap_out *' in forge_cast is outside the Carat subset",
+        "patch": "memcpy into a value of the target type, or convert through the owning module's API",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALIAS-001",
+        "module": "forge",
+        "fn": "forge_cast",
+        "message": "a cast in forge_cast reads a int through a carat_cap_out pointer (strict-aliasing UB)",
+        "patch": "memcpy into a carat_cap_out value instead",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALLOW-002",
+        "module": "forge",
+        "fn": "forge_launder",
+        "message": "a BitCast cast from 'const char *' to 'const size_t *' in forge_launder is outside the Carat subset",
+        "patch": "memcpy into a value of the target type, or convert through the owning module's API",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALIAS-001",
+        "module": "forge",
+        "fn": "forge_launder",
+        "message": "a cast in forge_launder reads a char through a size_t pointer (strict-aliasing UB)",
+        "patch": "memcpy into a size_t value instead",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-003",
+        "module": "forge",
+        "fn": "forge_launder",
+        "message": "a cast in forge_launder converts a pointer to carat_untrusted_bytes, forging or laundering it",
+        "patch": "no casts through carat's private types",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-005",
+        "module": "forge",
+        "fn": "forge_union",
+        "message": "a union in forge_union overlays carat_untrusted_bytes, which reads its private fields as another type",
+        "patch": "no unions over carat's private types",
+        "severity": "error"
+      }
+    ]
+  },
+  "forge2": {
+    "exitCode": 1,
+    "diags": [
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-AUTH-002",
+        "module": "forge2",
+        "fn": "forge2_void_detour",
+        "message": "uses [out] exceeds the datum's ceiling uses []",
+        "patch": "CARAT_USES(\"out\") (a weakening: needs a signature)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge2",
+        "fn": "forge2_void_detour",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-AUTH-002",
+        "module": "forge2",
+        "fn": "forge2_fnptr",
+        "message": "uses [out] exceeds the datum's ceiling uses []",
+        "patch": "CARAT_USES(\"out\") (a weakening: needs a signature)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge2",
+        "fn": "forge2_fnptr",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-AUTH-002",
+        "module": "forge2b",
+        "fn": "forge2b_redeclare",
+        "message": "uses [out] exceeds the datum's ceiling uses []",
+        "patch": "CARAT_USES(\"out\") (a weakening: needs a signature)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge2b",
+        "fn": "forge2b_redeclare",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-004",
+        "module": "forge2",
+        "fn": "forge2_void_detour",
+        "message": "a void* becomes a pointer to carat_cap_out in forge2_void_detour (C converts it silently)",
+        "patch": "obtain a carat_cap_out only from carat",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALLOW-002",
+        "module": "forge2",
+        "fn": "forge2_fnptr",
+        "message": "a BitCast cast from 'void (*)(void)' to 'write_fn' in forge2_fnptr is outside the Carat subset",
+        "patch": "memcpy into a value of the target type, or convert through the owning module's API",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-003",
+        "module": "forge2",
+        "fn": "forge2_fnptr",
+        "message": "a cast in forge2_fnptr converts a pointer to carat_cap_out, forging or laundering it",
+        "patch": "no casts through carat's private types",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALLOW-002",
+        "module": "forge2",
+        "fn": "forge2_fnptr",
+        "message": "a BitCast cast from 'void (*)(carat_cap_out, const char *, size_t)' to 'void (*)(void)' in forge2_fnptr is outside the Carat subset",
+        "patch": "memcpy into a value of the target type, or convert through the owning module's API",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-LINK-002",
+        "module": "forge2b",
+        "fn": "carat_out_write",
+        "message": "neg/forge2b.c declares its own prototype of carat_out_write; C links by name, so a different signature here forges the call",
+        "patch": "include carat's datum instead",
+        "severity": "error"
+      }
+    ]
+  },
+  "poire": {
+    "exitCode": 1,
+    "diags": [
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "poire",
+        "fn": "poire_strcpy",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-BAN-001",
+        "module": "poire",
+        "fn": "poire_strcpy",
+        "message": "banned: __strcpy_chk() in poire_strcpy; use memcpy with a known length, or str8",
+        "patch": "memcpy with a known length, or str8",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "poire",
+        "fn": "poire_realloc",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "poire",
+        "fn": "poire_mul",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "poire",
+        "fn": "poire_pun",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "poire",
+        "fn": "poire_shlemiel",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "poire",
+        "fn": "poire_lp64",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "poire",
+        "fn": "poire_stack",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-BAN-002",
+        "module": "poire",
+        "fn": "poire_stack",
+        "message": "banned: a stack allocation of run-time size in poire_stack; use an arena",
+        "patch": "an arena",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "noguard",
+        "fn": "noguard_one",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-I-002",
+        "module": "poire",
+        "fn": "poire_lp64",
+        "message": "'long' in the datum neg/poire.h: 64 bits on LP64, 32 on Windows (LLP64)",
+        "patch": "int64_t, uint64_t or size_t",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-CONC-003",
+        "module": "poire",
+        "fn": "done_",
+        "message": "'done_' is volatile: volatile is neither atomic nor ordered, so it does not synchronize threads",
+        "patch": "_Atomic, a carat_scope join, or a lock",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-MEM-001",
+        "module": "poire",
+        "fn": "poire_realloc",
+        "message": "p = realloc(p, n) in poire_realloc: when realloc fails it returns null and the block leaks",
+        "patch": "void *tmp = realloc(p, n); if (!tmp) return error; p = tmp;",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-MEM-002",
+        "module": "poire",
+        "fn": "poire_mul",
+        "message": "malloc() in poire_mul computes its size with an unchecked multiplication",
+        "patch": "size_t bytes; if (ckd_mul(&bytes, count, sizeof *p)) return error; then malloc(…bytes)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALLOW-002",
+        "module": "poire",
+        "fn": "poire_pun",
+        "message": "a BitCast cast from 'const uint8_t *' to 'const uint32_t *' in poire_pun is outside the Carat subset",
+        "patch": "memcpy into a value of the target type, or convert through the owning module's API",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALIAS-001",
+        "module": "poire",
+        "fn": "poire_pun",
+        "message": "a cast in poire_pun reads a uint8_t through a uint32_t pointer (strict-aliasing UB)",
+        "patch": "memcpy into a uint32_t value instead",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-O-001",
+        "module": "poire",
+        "fn": "poire_shlemiel",
+        "message": "strlen() inside a loop in poire_shlemiel: each pass rescans the string (quadratic)",
+        "patch": "compute the length once, or carry a str8",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-HDR-002",
+        "module": "poire",
+        "message": "neg/poire.c:3 defines a feature-test macro after an #include, where it has no effect",
+        "patch": "move it above the first #include",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-HDR-003",
+        "module": "poire",
+        "message": "neg/poire.h compiles conditionally (1 #if): a datum must mean one thing under every flag",
+        "patch": "move the variation into the habit",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-HDR-004",
+        "module": "poire",
+        "fn": "POIRE_SCALE",
+        "message": "datum macro POIRE_SCALE expands to neither a call nor a compound literal: a datum macro may only expand to a call or a compound literal",
+        "patch": "make it a static inline function in the datum, or move it into the habit",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-MACRO-001",
+        "module": "poire",
+        "fn": "POIRE_SCALE",
+        "message": "expression macro POIRE_SCALE is not parenthesized as a whole: precedence leaks out",
+        "patch": "#define POIRE_SCALE(x) (x * 4)  (or a static inline function)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-MACRO-001",
+        "module": "poire",
+        "fn": "POIRE_SCALE",
+        "message": "parameter 'x' of macro POIRE_SCALE is used without parentheses",
+        "patch": "write (x)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-HDR-004",
+        "module": "poire",
+        "fn": "POIRE_LOG",
+        "message": "datum macro POIRE_LOG expands to a statement: a datum macro may only expand to a call or a compound literal",
+        "patch": "make it a static inline function in the datum, or move it into the habit",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-MACRO-001",
+        "module": "poire",
+        "fn": "POIRE_LOG",
+        "message": "statement macro POIRE_LOG is not wrapped in do { … } while (0): an unbraced if detaches its tail",
+        "patch": "#define POIRE_LOG(n) do { poire_count += (n); } while (0)  (or a static inline function)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-HDR-004",
+        "module": "poire",
+        "fn": "POIRE_MAX",
+        "message": "datum macro POIRE_MAX expands to neither a call nor a compound literal: a datum macro may only expand to a call or a compound literal",
+        "patch": "make it a static inline function in the datum, or move it into the habit",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-MACRO-001",
+        "module": "poire",
+        "fn": "POIRE_MAX",
+        "message": "parameter 'b' of macro POIRE_MAX is used without parentheses",
+        "patch": "write (b)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-HDR-001",
+        "module": "noguard",
+        "message": "neg/noguard.h has no include guard",
+        "patch": "#ifndef NOGUARD_H / #define NOGUARD_H … #endif",
+        "severity": "error"
+      }
+    ]
+  },
+  "subset": {
+    "exitCode": 1,
+    "diags": [
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-CC-001",
+        "module": "subset",
+        "message": "neg/subset.c:10:39: error: use of GNU statement expression extension [-Werror,-Wgnu-statement-expression]",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-CC-001",
+        "module": "subset",
+        "message": "neg/subset.c:19:18: error: use of GNU address-of-label extension [-Werror,-Wgnu-label-as-value]",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-CC-001",
+        "module": "subset",
+        "message": "neg/subset.c:20:15: error: use of GNU indirect-goto extension [-Werror,-Wgnu-label-as-value]",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "subset",
+        "fn": "subset_asm",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-FFI-001",
+        "module": "subset",
+        "fn": "subset_asm",
+        "message": "inline asm in subset_asm",
+        "patch": "add the function to the foreign datum table, or wrap it in a capability",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "subset",
+        "fn": "subset_stmt_expr",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "subset",
+        "fn": "subset_generic",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "subset",
+        "fn": "subset_ptr_to_int",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "subset",
+        "fn": "subset_int_to_ptr",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "subset",
+        "fn": "subset_computed_goto",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "subset",
+        "fn": "subset_lookup",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "subset",
+        "fn": "subset_byte_view",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALLOW-001",
+        "module": "subset",
+        "fn": "subset_asm",
+        "message": "GCCAsmStmt in subset_asm is outside the Carat subset",
+        "patch": "rewrite it with allowed constructs, or move it into a CARAT_LIB function (a reviewed boundary)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALLOW-001",
+        "module": "subset",
+        "fn": "subset_stmt_expr",
+        "message": "StmtExpr in subset_stmt_expr is outside the Carat subset",
+        "patch": "rewrite it with allowed constructs, or move it into a CARAT_LIB function (a reviewed boundary)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALLOW-001",
+        "module": "subset",
+        "fn": "subset_generic",
+        "message": "GenericSelectionExpr in subset_generic is outside the Carat subset",
+        "patch": "rewrite it with allowed constructs, or move it into a CARAT_LIB function (a reviewed boundary)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALLOW-002",
+        "module": "subset",
+        "fn": "subset_ptr_to_int",
+        "message": "a PointerToIntegral cast from 'const int *' to 'uintptr_t' in subset_ptr_to_int is outside the Carat subset",
+        "patch": "keep pointers as pointers; carry an index or a size_t offset instead",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALLOW-002",
+        "module": "subset",
+        "fn": "subset_int_to_ptr",
+        "message": "a IntegralToPointer cast from 'uintptr_t' to 'int *' in subset_int_to_ptr is outside the Carat subset",
+        "patch": "keep pointers as pointers; carry an index or a size_t offset instead",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALLOW-001",
+        "module": "subset",
+        "fn": "subset_computed_goto",
+        "message": "AddrLabelExpr in subset_computed_goto is outside the Carat subset",
+        "patch": "rewrite it with allowed constructs, or move it into a CARAT_LIB function (a reviewed boundary)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALLOW-001",
+        "module": "subset",
+        "fn": "subset_computed_goto",
+        "message": "IndirectGotoStmt in subset_computed_goto is outside the Carat subset",
+        "patch": "rewrite it with allowed constructs, or move it into a CARAT_LIB function (a reviewed boundary)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-HDR-004",
+        "module": "subset",
+        "fn": "SUBSET_BUMP",
+        "message": "datum macro SUBSET_BUMP expands to an assignment: a datum macro may only expand to a call or a compound literal",
+        "patch": "make it a static inline function in the datum, or move it into the habit",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-HDR-004",
+        "module": "subset",
+        "fn": "SUBSET_NAME",
+        "message": "datum macro SUBSET_NAME expands to token pasting or stringizing: a datum macro may only expand to a call or a compound literal",
+        "patch": "make it a static inline function in the datum, or move it into the habit",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-MACRO-001",
+        "module": "subset",
+        "fn": "SUBSET_NAME",
+        "message": "expression macro SUBSET_NAME is not parenthesized as a whole: precedence leaks out",
+        "patch": "#define SUBSET_NAME(x) (subset_lookup(#x))  (or a static inline function)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-HDR-004",
+        "module": "subset",
+        "fn": "SUBSET_SUM",
+        "message": "datum macro SUBSET_SUM expands to neither a call nor a compound literal: a datum macro may only expand to a call or a compound literal",
+        "patch": "make it a static inline function in the datum, or move it into the habit",
+        "severity": "error"
+      }
+    ]
+  },
+  "forge3": {
+    "exitCode": 1,
+    "diags": [
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge3",
+        "fn": "forge3_typedef_cap",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge3",
+        "fn": "forge3_typedef_untrusted",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge3",
+        "fn": "forge3_typedef_priv",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge3",
+        "fn": "forge3_wrap_memcpy",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge3",
+        "fn": "forge3_wrap_untrusted",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge3",
+        "fn": "forge3_wrap_union",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge3",
+        "fn": "forge3_wrap_zero_init",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge3",
+        "fn": "forge3_file_scope",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge3",
+        "fn": "forge3_local_static",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-COST-001",
+        "module": "forge3",
+        "fn": "forge3_static_lib",
+        "message": "cost ceiling alloc=0 exceeded: measured 1 (malloc() in forge3_sneaky_lib)",
+        "patch": "raise to alloc=1 (a weakening: needs a signature) or remove the cost",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-AUTH-001",
+        "module": "forge3",
+        "fn": "forge3_static_lib",
+        "message": "ambient authority: printf() in forge3_sneaky_lib reaches the OS (out) outside a capability",
+        "patch": "take a carat_cap_out parameter and call its capability function",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-ALLOW-001",
+        "module": "forge3",
+        "fn": "forge3_sneaky_lib",
+        "message": "static function 'forge3_sneaky_lib' cannot declare CARAT_LIB or CARAT_CAPABILITY: boundaries must live in the datum",
+        "patch": "remove the boundary annotation, or declare a reviewed public boundary in the datum",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-COST-001",
+        "module": "forge3",
+        "fn": "forge3_sneaky_lib",
+        "message": "cost ceiling alloc=0 exceeded: measured 1 (malloc() in forge3_sneaky_lib)",
+        "patch": "raise to alloc=1 (a weakening: needs a signature) or remove the cost",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-AUTH-001",
+        "module": "forge3",
+        "fn": "forge3_sneaky_lib",
+        "message": "ambient authority: printf() in forge3_sneaky_lib reaches the OS (out) outside a capability",
+        "patch": "take a carat_cap_out parameter and call its capability function",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge3",
+        "fn": "forge3_wrap_ok",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-AUTH-002",
+        "module": "forge3b",
+        "fn": "forge3b_go",
+        "message": "uses [out] exceeds the datum's ceiling uses []",
+        "patch": "CARAT_USES(\"out\") (a weakening: needs a signature)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-SLACK-003",
+        "module": "forge3b",
+        "fn": "forge3b_go",
+        "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
+        "patch": "CARAT_CONCURRENCY(\"sequential\")",
+        "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-002",
+        "module": "forge3",
+        "fn": "forge3_typedef_cap",
+        "message": "a carat_cap_out is built by an initializer in forge3_typedef_cap; only carat may construct it",
+        "patch": "obtain it from carat's constructor or grant",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-LABEL-001",
+        "module": "forge3",
+        "fn": "forge3_typedef_untrusted",
+        "message": "'_len' of an Untrusted value read in forge3_typedef_untrusted, which is not a parser",
+        "patch": "move the read into a CARAT_PARSER function and pass its result",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-001",
+        "module": "forge3",
+        "fn": "forge3_typedef_priv",
+        "message": "private field '_tokens' of ratelimit_bucket read in forge3_typedef_priv (module forge3); it belongs to ratelimit",
+        "patch": "call ratelimit's observer instead",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-004",
+        "module": "forge3",
+        "fn": "forge3_wrap_memcpy",
+        "message": "a pointer to carat_cap_out is erased to void* in forge3_wrap_memcpy",
+        "patch": "pass it only to carat's functions",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-004",
+        "module": "forge3",
+        "fn": "forge3_wrap_untrusted",
+        "message": "a pointer to carat_untrusted_bytes is erased to void* in forge3_wrap_untrusted",
+        "patch": "pass it only to carat's functions",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-005",
+        "module": "forge3",
+        "fn": "forge3_wrap_union",
+        "message": "a union in forge3_wrap_union overlays carat_cap_out, which reads its private fields as another type",
+        "patch": "no unions over carat's private types",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-002",
+        "module": "forge3",
+        "fn": "forge3_wrap_zero_init",
+        "message": "a carat_cap_out is zero-initialized implicitly in forge3_wrap_zero_init; only carat may construct it",
+        "patch": "obtain it from carat's constructor or grant",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-002",
+        "module": "forge3",
+        "fn": "g_forge3_cap",
+        "message": "static/file-scope variable 'g_forge3_cap' constructs carat_cap_out without its constructor; only carat may construct it",
+        "patch": "obtain it from carat's constructor or grant at run time",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-002",
+        "module": "forge3",
+        "message": "a carat_cap_out is built by an initializer in (file scope); only carat may construct it",
+        "patch": "obtain it from carat's constructor or grant",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-005",
+        "module": "forge3",
+        "message": "a union in (file scope) overlays carat_cap_out, which reads its private fields as another type",
+        "patch": "no unions over carat's private types",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-002",
+        "module": "forge3",
+        "fn": "g_forge3_union",
+        "message": "static/file-scope variable 'g_forge3_union' constructs carat_cap_out without its constructor; only carat may construct it",
+        "patch": "obtain it from carat's constructor or grant at run time",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-002",
+        "module": "forge3",
+        "fn": "forge3_local_static",
+        "message": "static/file-scope variable 'local_zero' constructs carat_cap_out without its constructor; only carat may construct it",
+        "patch": "obtain it from carat's constructor or grant at run time",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-LINK-002",
+        "module": "forge3b",
+        "fn": "carat_out_write",
+        "message": "neg/forge3b.h declares its own prototype of carat_out_write; C links by name, so a different signature here forges the call",
+        "patch": "include carat's datum instead",
+        "severity": "error"
+      }
+    ]
+  },
+  "cost": {
+    "exitCode": 1,
+    "diags": [
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-COST-001",
+        "module": "cost",
+        "fn": "cost_var_memcpy",
+        "message": "cost ceiling copy=0 exceeded: measured 1 (1 variable-length memcpy in cost_var_memcpy)",
+        "patch": "raise to copy=1 (a weakening: needs a signature) or remove the cost",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-COST-001",
+        "module": "cost",
+        "fn": "cost_hidden_table",
+        "message": "cost ceiling alloc=0 exceeded: measured 1 (malloc() in cost_hidden_worker)",
+        "patch": "raise to alloc=1 (a weakening: needs a signature) or remove the cost",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-COST-001",
+        "module": "cost",
+        "fn": "cost_hidden_table",
+        "message": "cost ceiling sync=0 exceeded: measured 2 (pthread_mutex_lock() in cost_hidden_worker; pthread_mutex_unlock() in cost_hidden_worker)",
+        "patch": "raise to sync=2 (a weakening: needs a signature) or remove the cost",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-AUTH-002",
+        "module": "cost",
+        "fn": "cost_hidden_table",
+        "message": "uses [out] exceeds the datum's ceiling uses []",
+        "patch": "CARAT_USES(\"out\") (a weakening: needs a signature)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-CONC-001",
+        "module": "cost",
+        "fn": "cost_hidden_table",
+        "message": "concurrency ceiling 'sequential' exceeded: measured 'shared'",
+        "patch": "CARAT_CONCURRENCY(\"shared\") (a weakening: needs a signature)",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-COST-001",
+        "module": "cost",
+        "fn": "cost_qsort_dispatch",
+        "message": "cost ceiling dispatch=0 exceeded: measured 1 (qsort() in cost_qsort_dispatch)",
+        "patch": "raise to dispatch=1 (a weakening: needs a signature) or remove the cost",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-STACK-001",
+        "module": "cost",
+        "fn": "cost_qsort_dispatch",
+        "message": "stack: bounded, but an indirect call or a callee without a bounded stack is reachable",
+        "patch": "remove the cycle or the indirect call",
+        "severity": "error"
+      }
+    ]
+  }
+}
