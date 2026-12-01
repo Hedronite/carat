@@ -482,8 +482,97 @@ async function parity() {
       if (r.code !== ref.code || r.out !== ref.out) diffs.push(`${m.name} ${opt}: exit ${r.code} vs ${ref.code}; stdout ${r.out === ref.out ? "same" : "differs"}`);
     }
   }
+
+  let linuxRan = 0;
+  let wasiRan = 0;
+  if (which("zig")) {
+    // Zig cc Linux (aarch64-linux-musl) parity leg
+    const linuxDir = `${OUT}/parity/linux`;
+    mkdirSync(linuxDir, { recursive: true });
+    const linuxObjs: string[] = [];
+    let linuxOk = true;
+    for (const f of prodFiles) {
+      const o = `${linuxDir}/${basename(f, ".c")}.o`;
+      const b = sh(["zig", "cc", "-target", "aarch64-linux-musl", STD, "-D_POSIX_C_SOURCE=200809L", ...TEST_WARN, ...INC, "-O2", "-c", f, "-o", o]);
+      if (b.code !== 0) { diffs.push(`${f} zig-linux: does not build\n${head(b.err, 4)}`); linuxOk = false; break; }
+      linuxObjs.push(o);
+    }
+    const linuxBins: string[] = [];
+    if (linuxOk) {
+      for (const m of modules) {
+        if (!S.testOut[m.name]) continue;
+        const bin = `${linuxDir}/${m.name}`;
+        const b = sh(["zig", "cc", "-target", "aarch64-linux-musl", STD, "-D_POSIX_C_SOURCE=200809L", ...TEST_WARN, ...INC, "-O2", "-static", testOf(m), ...linuxObjs, "-o", bin, "-lpthread"]);
+        if (b.code !== 0) { diffs.push(`${m.name} zig-linux: does not link\n${head(b.err, 4)}`); linuxOk = false; break; }
+        linuxBins.push(m.name);
+      }
+    }
+    if (linuxOk && linuxBins.length) {
+      const remoteHost = process.env.CARAT_DOCKER_HOST;
+      const localDocker = which("docker") && sh(["docker", "info", "--format", "{{.ServerVersion}}"]).code === 0;
+      if (localDocker || remoteHost) {
+        const script = linuxBins.map((n) => `echo "__CARAT_TEST__:${n}__"; /carat-bin/${n}; echo "__CARAT_EXIT__:${n}:$?__"`).join("; ");
+        let r: { code: number; out: string; err: string };
+        if (localDocker) {
+          r = sh(["docker", "run", "--rm", "-v", `${resolve(linuxDir)}:/carat-bin:ro`, "ubuntu:24.04", "/bin/sh", "-c", script], { timeout: 120000 });
+        } else {
+          const tar = Bun.spawnSync(["tar", "cf", "-", "-C", linuxDir, ...linuxBins], { stdout: "pipe", stderr: "pipe" });
+          const sshCmd = `rm -rf /tmp/carat-linux-parity && mkdir -p /tmp/carat-linux-parity && tar xf - -C /tmp/carat-linux-parity && docker run --rm -v /tmp/carat-linux-parity:/carat-bin:ro ubuntu:24.04 /bin/sh -c '${script}'`;
+          const sr = Bun.spawnSync(["ssh", remoteHost!, sshCmd], { stdin: tar.stdout, stdout: "pipe", stderr: "pipe", timeout: 120000 });
+          r = { code: sr.exitCode ?? 1, out: sr.stdout.toString(), err: sr.stderr.toString() };
+        }
+        if (r.code !== 0) {
+          diffs.push(`zig-linux container run failed:\n${head(r.err || r.out, 6)}`);
+        } else {
+          for (const n of linuxBins) {
+            const m = r.out.match(new RegExp(`__CARAT_TEST__:${n}__\\n([\\s\\S]*?)__CARAT_EXIT__:${n}:(\\d+)__`));
+            if (!m) { diffs.push(`${n} zig-linux: missing output marker`); continue; }
+            const ref = S.testOut[n]!;
+            const code = Number(m[2]);
+            if (code !== ref.code || m[1] !== ref.out) diffs.push(`${n} zig-linux: exit ${code} vs ${ref.code}; stdout ${m[1] === ref.out ? "same" : "differs"}`);
+            else linuxRan++;
+          }
+        }
+      } else {
+        diffs.push(`zig-linux: no running docker daemon (start Docker or set CARAT_DOCKER_HOST)`);
+      }
+    }
+
+    // Zig cc wasm32-wasi parity leg (single-threaded modules without POSIX pipe/pthread)
+    const wasiSkip = new Set(["carat_cap", "carat_task", "gate", "histo"]);
+    const wasiDir = `${OUT}/parity/wasi`;
+    mkdirSync(wasiDir, { recursive: true });
+    const wasiProd = prodFiles.filter((f) => !wasiSkip.has(basename(f, ".c")));
+    const wasiObjs: string[] = [];
+    let wasiOk = true;
+    for (const f of wasiProd) {
+      const o = `${wasiDir}/${basename(f, ".c")}.o`;
+      const b = sh(["zig", "cc", "-target", "wasm32-wasi", STD, "-D_POSIX_C_SOURCE=200809L", ...TEST_WARN, ...INC, "-O2", "-c", f, "-o", o]);
+      if (b.code !== 0) { diffs.push(`${f} zig-wasi: does not build\n${head(b.err, 4)}`); wasiOk = false; break; }
+      wasiObjs.push(o);
+    }
+    if (wasiOk) {
+      if (!which("wasmtime")) {
+        diffs.push(`zig-wasi: wasmtime not found in PATH`);
+      } else {
+        for (const m of modules) {
+          if (!S.testOut[m.name] || wasiSkip.has(m.name)) continue;
+          const wasm = `${wasiDir}/${m.name}.wasm`;
+          const b = sh(["zig", "cc", "-target", "wasm32-wasi", STD, "-D_POSIX_C_SOURCE=200809L", ...TEST_WARN, ...INC, "-O2", testOf(m), ...wasiObjs, "-o", wasm]);
+          if (b.code !== 0) { diffs.push(`${m.name} zig-wasi: does not link\n${head(b.err, 4)}`); continue; }
+          const r = sh(["wasmtime", wasm], { timeout: 120000 });
+          const ref = S.testOut[m.name]!;
+          if (r.code !== ref.code || r.out !== ref.out) diffs.push(`${m.name} zig-wasi: exit ${r.code} vs ${ref.code}; stdout ${r.out === ref.out ? "same" : "differs"}`);
+          else wasiRan++;
+        }
+      }
+    }
+  } else {
+    diffs.push(`zig not found in PATH (required for A2 Linux + wasm32-wasi parity)`);
+  }
+
   return diffs.length ? { outcome: "fail" as Outcome, detail: diffs.join("\n") }
-    : { outcome: "pass" as Outcome, detail: `every test gives the same exit and stdout at -O0 (ASan), -O2 and -O3 (traps)` };
+    : { outcome: "pass" as Outcome, detail: `every test matches at -O0 (ASan), -O2, -O3, zig-linux (${linuxRan}), and zig-wasi (${wasiRan})` };
 }
 async function thread() {
   const ms = modules.filter((m) => profiles[m.class].required.includes("thread") && existsSync(testOf(m)));
