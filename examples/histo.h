@@ -16,4 +16,13 @@ void histo_bytes(const uint8_t *data, size_t n, uint64_t out[256]) CARAT_CONCURR
 /* A digest of a histogram, for comparing two runs. FNV-1a over the counts. */
 uint64_t histo_digest(const uint64_t h[256]) CARAT_CONCURRENCY("sequential") CARAT_TOTAL;
 
+/* Digest is sensitive to the last byte of the last bucket (rules out loop-skip stubs). */
+static inline bool law_histo_digest_sensitive(void) CARAT_LAW("proposed") {
+  uint64_t z[256] = {0};
+  uint64_t a[256] = {0};
+  a[255] = UINT64_C(1) << 56;
+  uint64_t dz = histo_digest(z);
+  return dz != UINT64_C(14695981039346656037) && histo_digest(a) != dz;
+}
+
 #endif

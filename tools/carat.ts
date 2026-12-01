@@ -749,16 +749,30 @@ function compileStrict(file: string) {
 function headerItems(header: string): Map<string, string> {
   // clang's text AST dump keeps annotate strings (the JSON dump drops them), so
   // ceilings and floors are part of each item's hash. Addresses, source
-  // locations, and use markers are stripped: layout and comments never count.
+  // locations, tree-drawing glyphs, and use markers are stripped in header
+  // positions only: layout and comments never count, while variable names like
+  // `used`/`referenced` and datum macros do.
   const dump = run(["clang", STD, ...INC, "-x", "c", "-fsyntax-only", "-Xclang", "-ast-dump", "-fno-color-diagnostics", header]).out;
   const pathRe = /([\w./-]+\.[ch]):\d+:\d+/g;
   let cur = header;
   const items = new Map<string, string[]>();
-  let key: string | undefined;
   let anon = 0;
-  const canon = (l: string) =>
-    l.replace(/0x[0-9a-f]+/g, "").replace(/<[^>]*>/g, "").replace(pathRe, "").replace(/\b(line|col):\d+(:\d+)?/g, "")
-      .replace(/\b(used|referenced)\b/g, "").replace(/\s+/g, " ").trim();
+  const stripOutsideQuotes = (s: string, fn: (seg: string) => string) =>
+    s.replace(/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|([^"']+)/g, (m, q, plain) => (q ? m : fn(plain)));
+  const canon = (l: string) => {
+    const pm = l.match(/^([|` ]*)-/);
+    const depth = pm ? pm[1]!.length : 0;
+    let s = pm ? l.slice(pm[0].length) : l;
+    // Strip leading AST node header: NodeKind 0xADDR <range> loc... [implicit] [referenced] [used]
+    s = s.replace(
+      /^(\w+)\s+0x[0-9a-f]+(?:\s+<[^>]*>)*(?:\s+(?:[\w./-]+\.[ch]:\d+:\d+|(?:line|col):\d+(?::\d+)?|<invalid sloc>))*(?:\s+(?:implicit|referenced|used)(?=\s+(?:(?:referenced|used)\s+)*\w+\s+'|\s*$|\s+'))*/,
+      "$1",
+    );
+    s = stripOutsideQuotes(s, (seg) =>
+      seg.replace(/\b0x[0-9a-f]+\b/g, "").replace(pathRe, "").replace(/\b(?:line|col):\d+(?::\d+)?/g, ""),
+    );
+    return `${depth}:${s.replace(/\s+/g, " ").trim()}`;
+  };
   // Group top-level declarations with their children, then keep those that
   // begin in the header, or (macro-made static asserts) mention it.
   type Block = { head: string; file: string; lines: string[] };
@@ -768,7 +782,7 @@ function headerItems(header: string): Map<string, string> {
       const begin = line.match(/<([^,>]+)/)?.[1] ?? "";
       const bp = begin.match(/^([\w./-]+\.[ch]):/);
       blocks.push({ head: line, file: bp ? bp[1]! : cur, lines: [] });
-    } else if (blocks.length) blocks[blocks.length - 1]!.lines.push(line);
+    } else if (blocks.length && line.trim()) blocks[blocks.length - 1]!.lines.push(line);
     for (const m of line.matchAll(pathRe)) cur = m[1]!;
   }
   for (const b of blocks) {
@@ -776,10 +790,32 @@ function headerItems(header: string): Map<string, string> {
     if (!mine || /\bimplicit\b/.test(b.head)) continue;
     const kind = b.head.match(/^[|`]-(\w+)/)![1]!;
     const floor = b.lines.join(" ").match(/"(carat:floor:[^"]*)"/)?.[1];
-    const name = floor ?? b.head.match(/(?:col:\d+|:\d+:\d+)\s+(?:used\s+|referenced\s+)?(\w+)\s'/)?.[1]
-      ?? b.head.match(/\bstruct\s+(\w+)\s+definition/)?.[1] ?? `#${anon++}`;
-    key = `${kind}:${kind === "StaticAssertDecl" ? "evidence_floor" : name}`;
+    let key: string;
+    if (kind === "StaticAssertDecl") {
+      key = floor ? (items.has("StaticAssertDecl:evidence_floor") ? `StaticAssertDecl:evidence_floor#${anon++}` : "StaticAssertDecl:evidence_floor")
+        : `StaticAssertDecl:#${anon++}`;
+    } else {
+      const name = b.head.match(/(?:col:\d+|:\d+:\d+)\s+(?:(?:used|referenced)\s+)*(\w+)\s'/)?.[1]
+        ?? b.head.match(/\bstruct\s+(\w+)\s+definition/)?.[1] ?? `#${anon++}`;
+      key = `${kind}:${name}`;
+    }
     items.set(key, [canon(b.head), ...b.lines.map(canon)]);
+  }
+  // Hash datum macros too (the preprocessor hides them from the AST).
+  const raw = readFileSync(header, "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
+    .replace(/\/\/[^\n]*/g, "")
+    .replace(/\\\n/g, " ");
+  const lines = raw.split("\n").map((l) => l.trim());
+  const directives = lines.filter((l) => l.startsWith("#"));
+  const guard = directives[0]?.match(/^#\s*ifndef\s+(\w+)/)?.[1];
+  for (const d of directives) {
+    const dm = d.match(/^#\s*define\s+(\w+)(?:\(([^)]*)\))?(?:\s+(.*))?$/);
+    if (!dm) continue;
+    const [, mName, mParams, mBody] = [dm[0], dm[1]!, dm[2], (dm[3] ?? "").trim()];
+    if (guard && mName === guard && mParams === undefined && !mBody) continue;
+    const sig = mParams !== undefined ? `${mName}(${mParams.replace(/\s+/g, "")})` : mName;
+    items.set(`Macro:${mName}`, [`#define ${sig} ${mBody.replace(/\s+/g, " ").trim()}`]);
   }
   const out = new Map<string, string>();
   for (const [k, v] of items) out.set(k, createHash("sha256").update(v.join("\n")).digest("hex").slice(0, 16));
@@ -957,7 +993,7 @@ function cbmc(hf: string, m: Module, unwind = 300) {
   const t0 = performance.now();
   const r = run(["cbmc", hf, m.file, ...INC, "--function", "carat_harness", "--bounds-check", "--pointer-check",
     "--signed-overflow-check", "--unsigned-overflow-check", "--undefined-shift-check", "--div-by-zero-check",
-    "--conversion-check", "--unwind", String(unwind), "--unwinding-assertions", "--no-standard-checks", "--object-bits", "16", "--c23"], { allowFail: true, timeout: PROVE_TIMEOUT });
+    "--conversion-check", "--unwind", String(unwind), "--unwinding-assertions", "--no-standard-checks", "--object-bits", "16", "--sat-solver", "cadical", "--c23"], { allowFail: true, timeout: PROVE_TIMEOUT });
   const timedOut = r.killed || performance.now() - t0 >= PROVE_TIMEOUT - 500;
   const allFailed = [...r.out.matchAll(/\[(.*?)\] (.*?): FAILURE/g)].map((x) => `${x[1]}: ${x[2]}`);
   const reached = allFailed.some((x) => x.includes("carat_reach"));
@@ -1043,16 +1079,18 @@ const STRUCTS = new Map<string, Field[]>();
 for (const d of ["include", "examples"])
   for (const f of readdirSync(d).filter((x) => x.endsWith(".h"))) {
     const t = readFileSync(join(d, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-    for (const m of t.matchAll(/typedef struct(?:\s+\w+)?\s*\{([^{}]*)\}\s*(\w+)\s*;/g)) {
+    const addStruct = (name: string, body: string) => {
       const fields: Field[] = [];
-      for (const decl of m[1]!.split(";").map((s) => s.trim()).filter(Boolean)) {
+      for (const decl of body.split(";").map((s) => s.trim()).filter(Boolean)) {
         const a = decl.match(/^(.*?)(\w+)\s*\[(\w+)\]$/);
         if (a) { fields.push({ type: a[1]!.trim(), name: a[2]!, arr: a[3] }); continue; }
         const s = decl.match(/^(.*?)(\w+)$/);
         if (s) fields.push({ type: s[1]!.trim(), name: s[2]! });
       }
-      STRUCTS.set(m[2]!, fields);
-    }
+      STRUCTS.set(name, fields);
+    };
+    for (const m of t.matchAll(/typedef struct(?:\s+\w+)?\s*\{([^{}]*)\}\s*(\w+)\s*;/g)) addStruct(m[2]!, m[1]!);
+    for (const m of t.matchAll(/(?<!typedef\s)struct\s+(\w+)\s*\{([^{}]*)\}\s*;/g)) if (!STRUCTS.has(m[1]!)) addStruct(m[1]!, m[2]!);
   }
 function retType(header: string, fname: string): string {
   const t = readFileSync(header, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
@@ -1083,13 +1121,13 @@ function fnAtLine(file: string, line: number): string | undefined {
 // short pass is a real execution: paths past the bound are cut, not continued.
 function cbmcFiles(files: string[], opts: { checks: boolean; defs?: string[] }) {
   const short = cbmcOnce(files, opts, SPEC_BOUND + 4);
-  const onlyUnwind = short.failed.length > 0 && short.failed.every((x) => /unwind/.test(x));
-  return onlyUnwind || short.timedOut ? cbmcOnce(files, opts, 300) : short;
+  const onlyUnwind = !short.timedOut && short.failed.length > 0 && short.failed.every((x) => /unwind/.test(x));
+  return onlyUnwind ? cbmcOnce(files, opts, 300) : short;
 }
 function cbmcOnce(files: string[], opts: { checks: boolean; defs?: string[] }, unwind: number) {
   const checks = opts.checks ? ["--bounds-check", "--pointer-check", "--signed-overflow-check", "--unsigned-overflow-check", "--undefined-shift-check", "--div-by-zero-check", "--conversion-check"] : [];
   const t0 = performance.now();
-  const r = run(["cbmc", ...files, ...INC, ...(opts.defs ?? []), "--function", "carat_harness", ...checks, "--unwind", String(unwind), "--unwinding-assertions", "--no-standard-checks", "--object-bits", "16", "--c23"], { allowFail: true, timeout: SPEC_TIMEOUT });
+  const r = run(["cbmc", ...files, ...INC, ...(opts.defs ?? []), "--function", "carat_harness", ...checks, "--unwind", String(unwind), "--unwinding-assertions", "--no-standard-checks", "--object-bits", "16", "--sat-solver", "cadical", "--c23"], { allowFail: true, timeout: SPEC_TIMEOUT });
   const timedOut = r.killed || performance.now() - t0 >= SPEC_TIMEOUT - 500;
   const allFailed = [...r.out.matchAll(/\[(.*?)\] (.*?): FAILURE/g)].map((x) => `${x[1]}: ${x[2]}`);
   const noBody = [...new Set([...(r.out + r.err).matchAll(/no body for (?:function|callee) '?(\w+)'?/g)].map((x) => x[1]!))];
@@ -1103,7 +1141,7 @@ type World = { declA: string[]; declB: string[]; useA: string[]; useB: string[];
 // them to the symbolic limit; the length handed to the function stays
 // nondeterministic up to the bound.
 const SPEC_PRELUDE = `static int carat_spec_bytes_eq(const uint8_t *a, const uint8_t *b, size_t n) {
-  for (size_t i = 0; i < 64; i++) { if (i >= n) return 1; if (a[i] != b[i]) return 0; }
+  for (size_t i = 0; i < n; i++) { if (a[i] != b[i]) return 0; }
   return 1;
 }`;
 const PTR_EQ = (a: string, b: string) => `(((${a}) == 0) == ((${b}) == 0) && __CPROVER_POINTER_OFFSET(${a}) == __CPROVER_POINTER_OFFSET(${b}))`;
@@ -1119,7 +1157,8 @@ function obsEq(type: string, a: string, b: string, depth = 0): string {
     return fs.length ? fs.map((f) => (f.arr ? `memcmp(${a}.${f.name}, ${b}.${f.name}, sizeof ${a}.${f.name}) == 0` : obsEq(f.type, `${a}.${f.name}`, `${b}.${f.name}`, depth + 1))).join(" && ") : "1";
   return `${a} == ${b}`;
 }
-function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: string) => string[]): World {
+type ObsResult = { declA: string[]; declB: string[]; checks: string[]; unmodelled?: string };
+function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: string) => ObsResult): World {
   const w: World = { declA: [], declB: [], useA: [], useB: [], post: [] };
   for (let i = 0; i < ps.length; i++) {
     const t = ps[i]!, nx = ps[i + 1];
@@ -1147,9 +1186,9 @@ function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: s
     const arr = base.match(/^(.*)\[(\w+)\]$/);
     if (arr) {
       w.declA.push(`${arr[1]!.trim()} ${v}[${arr[2]}];`);
-      w.declB.push(`${arr[1]!.trim()} ${v}_b[${arr[2]}]; memcpy(${v}_b, ${v}, sizeof ${v});`);
+      w.declB.push(`${arr[1]!.trim()} ${v}_b[${arr[2]}]; __CPROVER_array_copy(${v}_b, ${v});`);
       w.useA.push(v); w.useB.push(`${v}_b`);
-      if (mutable) w.post.push(`memcmp(${v}, ${v}_b, sizeof ${v}) == 0`);
+      if (mutable) w.post.push(`__CPROVER_array_equal(${v}, ${v}_b)`);
       continue;
     }
     if (SLICES.has(base) && base !== "carat_untrusted_bytes") {
@@ -1167,7 +1206,7 @@ function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: s
     const T = isPtr ? base.slice(0, -1).trim() : base;
     if (owns(ctx.mod, T)) {
       if (ctx.gen) {
-        const g = twoWorlds(ctx.gen.params.slice(1), { ...ctx, gen: undefined }, () => []);
+        const g = twoWorlds(ctx.gen.params.slice(1), { ...ctx, gen: undefined }, () => ({ declA: [], declB: [], checks: [] }));
         if (g.unmodelled) { w.unmodelled = g.unmodelled; return w; }
         w.declA.push(`${g.declA.join(" ")} ${T} ${v}; ${ctx.gen.name}(&${v}${g.useA.map((u) => `, ${u}`).join("")});`);
         w.declB.push(`${g.declB.join(" ")} ${T} ${v}_b; ${ctx.gen.name}(&${v}_b${g.useB.map((u) => `, ${u}`).join("")});`);
@@ -1180,7 +1219,12 @@ function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: s
         w.declB.push(`${T} ${v}_b = ${v};`);
       }
       w.useA.push(isPtr ? `&${v}` : v); w.useB.push(isPtr ? `&${v}_b` : `${v}_b`);
-      if (isPtr && mutable) { const o = observers(T, v, `${v}_b`); w.post.push(...(o.length ? o : [obsEq(T, v, `${v}_b`)])); }
+      if (isPtr && mutable) {
+        const obs = observers(T, v, `${v}_b`);
+        if (obs.unmodelled) { w.unmodelled = obs.unmodelled; return w; }
+        w.declA.push(...obs.declA); w.declB.push(...obs.declB);
+        w.post.push(...(obs.checks.length ? obs.checks : [obsEq(T, v, `${v}_b`)]));
+      }
       continue;
     }
     const valid = T === "carat_instant" ? ` __CPROVER_assume(carat_instant_valid(${v}));` : "";
@@ -1248,12 +1292,24 @@ function specCheck(p: Program, mutant: { module: string; file: string; line: num
   writeFileSync(`${dir}/${tag}__orig.c`, `${ren("orig")}\n#include "${abs(m.file)}"\n`);
   writeFileSync(`${dir}/${tag}__mut.c`, `${ren("mut")}\n#include "${abs(mutant.file)}"\n`);
   // Observers of a state type: public functions marked CARAT_OBSERVER whose
-  // only parameter is a const pointer to it.
-  const observers = (T: string, a: string, b: string) => pubAll.filter((f) => has(f, "carat:observer")).flatMap((f) => {
-    const ps = fnParams(hdr, f.name);
-    if (ps.length !== 1 || !/\bconst\b/.test(ps[0]!.type) || ps[0]!.type.replace(/\bconst\b|\*/g, "").trim() !== T) return [];
-    return [obsEq(retType(hdr, f.name), `orig_${f.name}(&${a})`, `mut_${f.name}(&${b})`)];
-  });
+  // first parameter is a const pointer to it (including multi-argument observers).
+  const observers = (T: string, a: string, b: string): ObsResult => {
+    const out: ObsResult = { declA: [], declB: [], checks: [] };
+    for (const f of pubAll.filter((x) => has(x, "carat:observer"))) {
+      const ps = fnParams(hdr, f.name);
+      if (!ps.length || !/\bconst\b/.test(ps[0]!.type) || ps[0]!.type.replace(/\bconst\b|\*/g, "").trim() !== T) continue;
+      if (ps.length === 1) {
+        out.checks.push(obsEq(retType(hdr, f.name), `orig_${f.name}(&${a})`, `mut_${f.name}(&${b})`));
+        continue;
+      }
+      const ex = twoWorlds(ps.slice(1), { ...ctx, gen: undefined }, () => ({ declA: [], declB: [], checks: [] }));
+      if (ex.unmodelled) return { declA: [], declB: [], checks: [], unmodelled: `observer ${f.name}: ${ex.unmodelled}` };
+      out.declA.push(...ex.declA); out.declB.push(...ex.declB);
+      const argsA = [`&${a}`, ...ex.useA].join(", "), argsB = [`&${b}`, ...ex.useB].join(", ");
+      out.checks.push(obsEq(retType(hdr, f.name), `orig_${f.name}(${argsA})`, `mut_${f.name}(${argsB})`), ...ex.post);
+    }
+    return out;
+  };
   pub.sort((a, b) => Number(b.name === hit) - Number(a.name === hit));
   let unknown: string | undefined;
   for (const f of pub) {
@@ -1346,7 +1402,7 @@ if (cmd === "check") {
   for (const mu of batch) console.log(JSON.stringify(specCheck(p, mu)));
 } else if (cmd === "datum") {
   const [sub, ...hs] = args;
-  const headers = hs.length ? hs : ["examples/ratelimit.h", "examples/port.h", "examples/histo.h", "examples/gate.h"];
+  const headers = hs.length ? hs : readdirSync("examples").filter((f) => f.endsWith(".h")).sort().map((f) => join("examples", f));
   if (sub === "items") {
     for (const h of headers) for (const [k, v] of headerItems(h)) console.log(`${v}  ${h}  ${k}`);
   } else if (sub === "hash") {

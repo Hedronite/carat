@@ -1,6 +1,7 @@
 // tests/neg.test.ts: every false promise in neg/ must be caught by its rule,
 // and the project itself must check clean. Run: bun test
 import { expect, test } from "bun:test";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 
 const run = (args: string[]) => {
   const p = Bun.spawnSync(["bun", "tools/carat.ts", "check", "--json", ...args], { cwd: `${import.meta.dir}/..` });
@@ -99,4 +100,32 @@ test("cost model catches fortified variable-length memcpy, hidden fn-ptr tables,
   expect(diags.some((d) => d.fn === "cost_hidden_table" && d.code === "CARAT-AUTH-002")).toBe(true);
   expect(diags.some((d) => d.fn === "cost_qsort_dispatch" && d.code === "CARAT-COST-001" && /dispatch=0/.test(d.message))).toBe(true);
   expect(diags.some((d) => d.fn === "cost_qsort_dispatch" && d.code === "CARAT-STACK-001")).toBe(true);
+});
+
+test("datum hash tracks macros, floors with static_assert, used/referenced vars, and stays stable on append", () => {
+  const dir = `${import.meta.dir}/../build/test_datum_hash`;
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const hashOf = (f: string) =>
+    Bun.spawnSync(["bun", "tools/carat.ts", "datum", "hash", f], { cwd: `${import.meta.dir}/..` }).stdout.toString().trim().split(/\s+/)[0];
+  const itemsOf = (f: string) =>
+    Object.fromEntries(
+      Bun.spawnSync(["bun", "tools/carat.ts", "datum", "items", f], { cwd: `${import.meta.dir}/..` })
+        .stdout.toString().trim().split("\n").filter(Boolean).map((l) => { const p = l.split(/\s+/); return [p[2]!, p[0]!]; }),
+    );
+  writeFileSync(`${dir}/m1.h`, `#ifndef M_H\n#define M_H\n#include "carat.h"\n#define M_X(a) ((int)(a))\nint m_f(int x);\n#endif\n`);
+  writeFileSync(`${dir}/m2.h`, `#ifndef M_H\n#define M_H\n#include "carat.h"\n#define M_X(a) (0)\nint m_f(int x);\n#endif\n`);
+  expect(hashOf(`${dir}/m1.h`)).not.toBe(hashOf(`${dir}/m2.h`));
+
+  writeFileSync(`${dir}/f1.h`, `#ifndef F_H\n#define F_H\n#include "carat.h"\nCARAT_EVIDENCE_FLOOR("law=proven");\nstatic_assert(sizeof(int) >= 4, "i");\n#endif\n`);
+  writeFileSync(`${dir}/f2.h`, `#ifndef F_H\n#define F_H\n#include "carat.h"\nCARAT_EVIDENCE_FLOOR("law=assumed");\nstatic_assert(sizeof(int) >= 4, "i");\n#endif\n`);
+  expect(hashOf(`${dir}/f1.h`)).not.toBe(hashOf(`${dir}/f2.h`));
+
+  writeFileSync(`${dir}/u1.h`, `#ifndef U_H\n#define U_H\n#include "carat.h"\nstatic inline bool law_u(uint32_t used, uint32_t referenced) CARAT_LAW("accepted") { return used >= referenced; }\n#endif\n`);
+  writeFileSync(`${dir}/u2.h`, `#ifndef U_H\n#define U_H\n#include "carat.h"\nstatic inline bool law_u(uint32_t used, uint32_t referenced) CARAT_LAW("accepted") { return referenced >= used; }\n#endif\n`);
+  expect(hashOf(`${dir}/u1.h`)).not.toBe(hashOf(`${dir}/u2.h`));
+
+  writeFileSync(`${dir}/a1.h`, `#ifndef A_H\n#define A_H\n#include "carat.h"\nint a_one(int x);\n#endif\n`);
+  writeFileSync(`${dir}/a2.h`, `#ifndef A_H\n#define A_H\n#include "carat.h"\n/* comment */\nint a_one(int x);\nint a_two(int x);\n#endif\n`);
+  expect(itemsOf(`${dir}/a1.h`)["FunctionDecl:a_one"]).toBe(itemsOf(`${dir}/a2.h`)["FunctionDecl:a_one"]);
 });
