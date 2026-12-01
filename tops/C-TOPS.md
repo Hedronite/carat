@@ -15,7 +15,7 @@ frame: "[[foundry/datum-habitus/POIRE-TOPS]] 0.1.1"
 structure: "adapted from Go-TOPS 0.4 (gate order, outcomes, verdicts, CRAP, mutation)"
 conditions: "[[foundry/Carat/C-POIRE-v0.3.0]]"
 dialect: "[[foundry/Carat/Carat-v0.0.1]]"
-repository: "~/Projects/carat (tops/C-TOPS.md mirrors this note)"
+repository: "https://github.com/VirtualMachinist/carat (tops/C-TOPS.md mirrors this note)"
 cross_refs:
   - "[[foundry/go-tops/GO_BUILD_SUITE]]"
 tags: [tops, c-tops, c, carat, poire-tops, gate, mutation, cbmc]

@@ -13,7 +13,7 @@ owner: "Evan Pincham"
 author: "Claude Code (Opus 5.5, Halo copilot, castle), at Evan's direction"
 reviewers: ["Gemini (cross-review, by Evan's arrangement)"]
 acceptance: human
-repository: "~/Projects/carat (castle; local git, not pushed)"
+repository: "https://github.com/VirtualMachinist/carat"
 companions:
   - "[[foundry/Carat/C-POIRE-v0.3.0]]"
   - "[[foundry/Carat/C-TOPS-v0.2.0]]"

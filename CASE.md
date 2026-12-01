@@ -7,7 +7,7 @@ status: for adjudication
 answers: "[[foundry/hedron-lang/hedron-sketch-v0.0.8]]"
 advocate: "Claude Code (Opus 5.5), at Evan's direction"
 filed: 2026-11-30
-repository: ~/Projects/carat (local, uncommitted)
+repository: https://github.com/VirtualMachinist/carat (filed 2026-11-30 as a local tree)
 ---
 
 # Carat: the case for Datum Habitus as a dialect of C
@@ -48,7 +48,7 @@ One row deserves a second look. Hedron counts `copy` and `rc` because value sema
 
 ## 2. What was built
 
-Everything below runs on castle today. Nothing is pushed or published.
+Everything below ran on castle on 2026-11-30, before the tree was published.
 
 | Part | Lines (non-blank) | Role |
 |---|---|---|

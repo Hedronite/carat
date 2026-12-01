@@ -14,7 +14,7 @@ acceptance: human
 frame: "[[foundry/datum-habitus/POIRE-TOPS]] 0.1.1"
 dialect: "[[foundry/Carat/Carat-v0.0.1]]"
 kit: "[[foundry/Carat/C-TOPS-v0.2.0]]"
-repository: "~/Projects/carat (poire/C-POIRE.md mirrors this note)"
+repository: "https://github.com/VirtualMachinist/carat (poire/C-POIRE.md mirrors this note)"
 cross_refs:
   - "[[foundry/datum-habitus/Go-POIRE-v0.2.0]]"
   - "[[foundry/datum-habitus/Rust-POIRE-v0.2.0]]"
