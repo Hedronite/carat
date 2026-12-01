@@ -88,3 +88,15 @@ test("round 3 forgeries (typedef, wrappers, file scope, static boundary, header 
   expect(diags.some((d) => d.severity === "error" && d.module === "forge3" && d.code === "CARAT-PRIV-005" && !d.fn)).toBe(true);
   expect(diags.filter((d) => d.severity === "error" && d.fn === "forge3_wrap_ok")).toEqual([]);
 });
+
+test("cost model catches fortified variable-length memcpy, hidden fn-ptr tables, and qsort dispatch", () => {
+  const { diags } = run(["neg/cost.c", "src/carat_cap.c"]);
+  expect(diags.some((d) => d.fn === "cost_var_memcpy" && d.code === "CARAT-COST-001" && /copy=0/.test(d.message))).toBe(true);
+  expect(diags.filter((d) => d.severity === "error" && d.fn === "cost_const_memcpy_ok")).toEqual([]);
+  expect(diags.some((d) => d.fn === "cost_hidden_table" && d.code === "CARAT-COST-001" && /alloc=0/.test(d.message))).toBe(true);
+  expect(diags.some((d) => d.fn === "cost_hidden_table" && d.code === "CARAT-COST-001" && /sync=0/.test(d.message))).toBe(true);
+  expect(diags.some((d) => d.fn === "cost_hidden_table" && d.code === "CARAT-CONC-001")).toBe(true);
+  expect(diags.some((d) => d.fn === "cost_hidden_table" && d.code === "CARAT-AUTH-002")).toBe(true);
+  expect(diags.some((d) => d.fn === "cost_qsort_dispatch" && d.code === "CARAT-COST-001" && /dispatch=0/.test(d.message))).toBe(true);
+  expect(diags.some((d) => d.fn === "cost_qsort_dispatch" && d.code === "CARAT-STACK-001")).toBe(true);
+});

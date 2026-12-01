@@ -47,7 +47,7 @@ function run(cmd: string[], opts: { allowFail?: boolean; timeout?: number } = {}
 // ---------------------------------------------------------------- foreign datums
 // The "types file" for libc: what each foreign function costs and what
 // authority it needs. Anything not listed is CARAT-FFI-001.
-const LIBC: Record<string, { alloc?: number; sync?: number; tier?: Tier; sink?: string; trap?: boolean; raw_thread?: boolean; banned?: string }> = {
+const LIBC: Record<string, { alloc?: number; sync?: number; dispatch?: number; tier?: Tier; sink?: string; trap?: boolean; raw_thread?: boolean; banned?: string }> = {
   gets: { banned: "a bounded read through a capability" }, strcpy: { banned: "memcpy with a known length, or str8" },
   __strcpy_chk: { banned: "memcpy with a known length, or str8" }, strcat: { banned: "bytebuf_append" },
   __strcat_chk: { banned: "bytebuf_append" }, sprintf: { banned: "snprintf" }, __sprintf_chk: { banned: "snprintf" },
@@ -58,7 +58,7 @@ const LIBC: Record<string, { alloc?: number; sync?: number; tier?: Tier; sink?: 
   malloc: { alloc: 1 }, calloc: { alloc: 1 }, realloc: { alloc: 1 }, reallocf: { alloc: 1 },
   aligned_alloc: { alloc: 1 }, posix_memalign: { alloc: 1 }, strdup: { alloc: 1 }, strndup: { alloc: 1 },
   free: {}, memcmp: {}, memchr: {}, strlen: {}, strnlen: {}, strcmp: {}, strncmp: {}, snprintf: {},
-  memcpy: {}, memmove: {}, memset: {}, memset_explicit: {}, qsort: {}, bsearch: {},
+  memcpy: {}, memmove: {}, memset: {}, memset_explicit: {}, qsort: { dispatch: 1 }, bsearch: { dispatch: 1 },
   __memcpy_chk: {}, __memmove_chk: {}, __memset_chk: {}, __snprintf_chk: {}, __strlen_chk: {},
   pthread_mutex_lock: { sync: 1, tier: "shared" }, pthread_mutex_unlock: { sync: 1, tier: "shared" },
   pthread_mutex_trylock: { sync: 1, tier: "shared" }, pthread_mutex_init: {}, pthread_mutex_destroy: {},
@@ -118,6 +118,25 @@ function parseIR(file: string, ir: string): Module {
     list.push(strs.get(m[2]!) ?? "");
     ann.set(m[1]!, list);
   }
+  // Global initializers (e.g. static function-pointer tables) can hide callbacks/callees.
+  const globalRaw = new Map<string, Set<string>>();
+  for (const m of ir.matchAll(/^@([\w.$]+)\s*=\s*(.*)$/gm)) {
+    const gn = m[1]!, rhs = m[2]!;
+    if (gn.startsWith(".str") || gn.startsWith("llvm.")) continue;
+    const refs = new Set<string>();
+    for (const r of rhs.matchAll(/@([\w.$]+)/g)) if (!r[1]!.startsWith(".str") && !r[1]!.startsWith("llvm.")) refs.add(r[1]!);
+    if (refs.size) globalRaw.set(gn, refs);
+  }
+  const expandGlobal = (gn: string, seen = new Set<string>()): string[] => {
+    if (seen.has(gn)) return [];
+    seen.add(gn);
+    const out: string[] = [];
+    for (const t of globalRaw.get(gn) ?? []) {
+      if (globalRaw.has(t)) out.push(...expandGlobal(t, seen));
+      else out.push(t);
+    }
+    return out;
+  };
   const fns: Fn[] = [];
   const lines = ir.split("\n");
   for (let i = 0; i < lines.length; i++) {
@@ -125,19 +144,25 @@ function parseIR(file: string, ir: string): Module {
     if (!d) continue;
     const internal = /\b(internal|private)\b/.test(d[1]!);
     const name = d[2]!;
+    const refSet = new Set<string>();
     const f: Fn = {
       key: internal ? `${mod}::${name}` : name, name, module: mod, file, internal,
       ann: ann.get(name) ?? [], calls: [], refs: [], indirect: 0, atomics: 0, guards: 0, bulk: 0, asm: 0, dynStack: 0,
     };
     for (i++; i < lines.length && lines[i] !== "}"; i++) {
       const l = lines[i]!;
-      // a function named as a value (a callback argument, a stored pointer)
-      const calleeAt = l.match(/\b(?:call|invoke)\b[^(]*?([@%][\w.$"-]+)\(/)?.index ?? -1;
-      for (const r of l.matchAll(/(?:ptr|\(\)\*?)\s+(?:noundef\s+)?@([\w.$]+)/g))
-        if (!r[1]!.startsWith(".str") && !r[1]!.startsWith("llvm.") && r.index! > calleeAt) f.refs.push(r[1]!);
+      const c = l.match(/\b(?:call|invoke)\b[^(]*?([@%][\w.$"-]+)\(/);
+      // Scan arguments of call/invoke (never the callee itself, which caused double-counting
+      // on pointer-returning functions) and all operands of non-call instructions.
+      const scanText = c ? l.slice(c.index! + c[0].length) : l;
+      for (const r of scanText.matchAll(/@([\w.$]+)/g)) {
+        const sym = r[1]!;
+        if (sym.startsWith(".str") || sym.startsWith("llvm.")) continue;
+        if (globalRaw.has(sym)) for (const t of expandGlobal(sym)) refSet.add(t);
+        else refSet.add(sym);
+      }
       if (/=\s*alloca\b[^,]*,\s*i\d+\s+%/.test(l)) f.dynStack++;
       if (/\b(atomicrmw|cmpxchg)\b|\bload atomic\b|\bstore atomic\b|^\s*fence\b/.test(l)) f.atomics++;
-      const c = l.match(/\b(?:call|invoke)\b[^(]*?([@%][\w.$"-]+)\(/);
       if (/\bcall\b.*\basm\b/.test(l)) { f.asm++; continue; }
       if (!c) continue;
       const callee = c[1]!;
@@ -145,12 +170,18 @@ function parseIR(file: string, ir: string): Module {
       const cn = callee.slice(1);
       if (cn === "llvm.ubsantrap" || cn === "llvm.trap") { f.guards++; continue; }
       if (/^llvm\.(memcpy|memmove)/.test(cn)) {
-        if (!/i64 \d+, i1 (false|true)\)/.test(l)) f.bulk++;
+        if (!/i(?:32|64)\s+\d+,\s*i1\s+(?:false|true)\)/.test(l)) f.bulk++;
         continue;
+      }
+      if (cn === "memcpy" || cn === "memmove" || cn === "__memcpy_chk" || cn === "__memmove_chk") {
+        const argList = l.slice(c.index! + c[0].length).split(")")[0] ?? "";
+        const lenArg = argList.split(",")[2] ?? "";
+        if (!/^\s*i(?:32|64)\s+(?:noundef\s+)?\d+\s*$/.test(lenArg)) f.bulk++;
       }
       if (cn.startsWith("llvm.")) continue;
       f.calls.push(cn);
     }
+    f.refs = [...refSet];
     fns.push(f);
   }
   return { name: mod, file, header: headerFor(file), fns };
@@ -270,6 +301,7 @@ class Program {
       if (!lib) { m.foreign.push(site("foreign", `${c} has no datum (no entry in the libc types table)`)); for (const k of COST_KINDS) if (k !== "rc") m.cost[k] = INF; continue; }
       if (lib.alloc) { m.cost.alloc += lib.alloc; m.derivation.push(site("alloc", `${c}() in ${f.name}`)); }
       if (lib.sync) { m.cost.sync += lib.sync; m.derivation.push(site("sync", `${c}() in ${f.name}`)); }
+      if (lib.dispatch) { m.cost.dispatch += lib.dispatch; m.bounded = false; m.derivation.push(site("dispatch", `${c}() in ${f.name}`)); }
       if (lib.tier && tierIx(lib.tier) > tierIx(m.tier)) m.tier = lib.tier;
       if (lib.sink) m.sinks.push(site(lib.sink, `${c}() in ${f.name}`));
       if (lib.trap) { m.cost.guard += 1; m.derivation.push(site("guard", `${c}() in ${f.name}`)); }
