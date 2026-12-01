@@ -17,9 +17,12 @@ SRC_LIB := src/carat_cap.c src/carat_task.c
 SRC_EX  := examples/ratelimit.c examples/port.c examples/histo.c examples/gate.c
 OBJ     := $(patsubst %.c,build/%.o,$(SRC_LIB) $(SRC_EX) examples/main.c)
 
-.PHONY: all clean asan tsan wasm check gate prove
+.PHONY: all clean asan tsan wasm check gate prove extractor
 
 all: build/service
+
+extractor:
+	$(MAKE) -C extractor
 
 build/%.o: %.c
 	@mkdir -p $(dir $@)
