@@ -265,6 +265,7 @@
           "is_anonymous": { "type": "boolean" },
           "decl_file": { "type": "string" },
           "decl_line": { "type": "integer", "minimum": 0 },
+          "enclosing_fn": { "type": ["string", "null"] },
           "size_bytes": { "type": "integer", "minimum": 0 },
           "align_bytes": { "type": "integer", "minimum": 0 },
           "padding_bytes": { "type": "integer", "minimum": 0 },

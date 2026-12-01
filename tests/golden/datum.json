@@ -1,334 +1,239 @@
 {
   "include/carat.h": {
-    "hash": "acaeaa3ba3cbcb0c",
+    "hash": "be0111b5c1824659",
     "items": [
       {
-        "hash": "a4d9e02c4d6c42a7",
-        "file": "include/carat.h",
-        "key": "RecordDecl:#0"
-      },
-      {
-        "hash": "8f72b687dd11fa66",
-        "file": "include/carat.h",
-        "key": "TypedefDecl:carat_untrusted_bytes"
-      },
-      {
-        "hash": "50674293e8bc7b57",
-        "file": "include/carat.h",
-        "key": "FunctionDecl:carat_untrusted"
-      },
-      {
-        "hash": "32edc06d211c498d",
-        "file": "include/carat.h",
-        "key": "RecordDecl:#1"
-      },
-      {
-        "hash": "f93a095980ca8b14",
-        "file": "include/carat.h",
-        "key": "TypedefDecl:carat_instant"
-      },
-      {
-        "hash": "9991fc75ff8760a6",
-        "file": "include/carat.h",
-        "key": "TypedefDecl:carat_duration"
-      },
-      {
-        "hash": "33bc8a27678c7b8b",
-        "file": "include/carat.h",
-        "key": "FunctionDecl:carat_instant_valid"
-      },
-      {
-        "hash": "3eae32dc032ec7c6",
-        "file": "include/carat.h",
-        "key": "FunctionDecl:carat_since"
-      },
-      {
-        "hash": "2cb462f51bc91a30",
-        "file": "include/carat.h",
-        "key": "FunctionDecl:carat_add_secs"
-      },
-      {
-        "hash": "97a44aa1744278c1",
+        "hash": "4be71a7a2c2f6850",
         "file": "include/carat.h",
         "key": "FunctionDecl:carat_add_ns"
       },
       {
-        "hash": "15676a4a721e4603",
+        "hash": "84c33bc6aaa1624c",
         "file": "include/carat.h",
-        "key": "FunctionDecl:carat_sat_add_u32"
+        "key": "FunctionDecl:carat_add_secs"
       },
       {
-        "hash": "8178be265ba15944",
+        "hash": "eafea788e9a56fce",
         "file": "include/carat.h",
-        "key": "FunctionDecl:carat_sat_mul_u32"
+        "key": "FunctionDecl:carat_instant_valid"
       },
       {
-        "hash": "744e9b0d300e98e4",
-        "file": "include/carat.h",
-        "key": "FunctionDecl:carat_wrap_add_u64"
-      },
-      {
-        "hash": "b269cae47885839a",
-        "file": "include/carat.h",
-        "key": "FunctionDecl:carat_wrap_mul_u64"
-      },
-      {
-        "hash": "823c306fcf4fe61b",
+        "hash": "0c7c77edb1bf093d",
         "file": "include/carat.h",
         "key": "FunctionDecl:carat_min_u32"
       },
       {
-        "hash": "6769336e552a3858",
+        "hash": "f4a5e17abf446ea3",
         "file": "include/carat.h",
-        "key": "Macro:CARAT_A_"
+        "key": "FunctionDecl:carat_sat_add_u32"
       },
       {
-        "hash": "ca48a02181a0e736",
+        "hash": "a9c9ccd7f13b2f49",
         "file": "include/carat.h",
-        "key": "Macro:CARAT_COST"
+        "key": "FunctionDecl:carat_sat_mul_u32"
       },
       {
-        "hash": "aeb4c37c55a58c02",
+        "hash": "dd8dbab8feb0deea",
         "file": "include/carat.h",
-        "key": "Macro:CARAT_USES"
+        "key": "FunctionDecl:carat_since"
       },
       {
-        "hash": "0b6aab0a8d8d23da",
+        "hash": "5f527cdad531e486",
         "file": "include/carat.h",
-        "key": "Macro:CARAT_CONCURRENCY"
+        "key": "FunctionDecl:carat_untrusted"
       },
       {
-        "hash": "fdcad7f7fa97079f",
+        "hash": "6d4160e079a8958f",
         "file": "include/carat.h",
-        "key": "Macro:CARAT_TOTAL"
+        "key": "FunctionDecl:carat_wrap_add_u64"
       },
       {
-        "hash": "b13ad0e69987aeb2",
+        "hash": "ec4238a2aeafefbf",
         "file": "include/carat.h",
-        "key": "Macro:CARAT_STACK_BOUNDED"
+        "key": "FunctionDecl:carat_wrap_mul_u64"
       },
       {
-        "hash": "38db821620087cdc",
+        "hash": "dc682a8266b5f92e",
         "file": "include/carat.h",
-        "key": "Macro:CARAT_OBSERVER"
+        "key": "RecordDecl:#0"
       },
       {
-        "hash": "a0b8fa5495e4e916",
+        "hash": "fd28ca063d624f72",
         "file": "include/carat.h",
-        "key": "Macro:CARAT_LAW"
+        "key": "RecordDecl:#1"
       },
       {
-        "hash": "4b24c8e378683094",
+        "hash": "693ade33676585e9",
         "file": "include/carat.h",
-        "key": "Macro:CARAT_INVARIANT"
+        "key": "TypedefDecl:carat_duration"
       },
       {
-        "hash": "dda1154b70b2982a",
+        "hash": "88caa5d062810f80",
         "file": "include/carat.h",
-        "key": "Macro:CARAT_GENERATOR"
+        "key": "TypedefDecl:carat_instant"
       },
       {
-        "hash": "26cd85972ffac17c",
+        "hash": "b8999c97c6a5513d",
         "file": "include/carat.h",
-        "key": "Macro:CARAT_EVIDENCE_FLOOR"
-      },
-      {
-        "hash": "0cd33f0cba5e83a1",
-        "file": "include/carat.h",
-        "key": "Macro:CARAT_CAPABILITY"
-      },
-      {
-        "hash": "3b0a2fa18c91ba91",
-        "file": "include/carat.h",
-        "key": "Macro:CARAT_LIB"
-      },
-      {
-        "hash": "856d5882f2456cf6",
-        "file": "include/carat.h",
-        "key": "Macro:CARAT_PARSER"
-      },
-      {
-        "hash": "2b8354a42711dcbe",
-        "file": "include/carat.h",
-        "key": "Macro:CARAT_NS_PER_SEC"
+        "key": "TypedefDecl:carat_untrusted_bytes"
       }
     ]
   },
   "include/carat_cap.h": {
-    "hash": "54f0cfd62be4d461",
+    "hash": "d68eee918fc63437",
     "items": [
       {
-        "hash": "fe5dc69241be019b",
-        "file": "include/carat_cap.h",
-        "key": "RecordDecl:#0"
-      },
-      {
-        "hash": "ff5d43395ca7778f",
-        "file": "include/carat_cap.h",
-        "key": "TypedefDecl:carat_cap_clock"
-      },
-      {
-        "hash": "7ddbf209294a1389",
-        "file": "include/carat_cap.h",
-        "key": "RecordDecl:#1"
-      },
-      {
-        "hash": "558a68c600012cb8",
-        "file": "include/carat_cap.h",
-        "key": "TypedefDecl:carat_cap_out"
-      },
-      {
-        "hash": "3cb4f5c0e628804c",
-        "file": "include/carat_cap.h",
-        "key": "FunctionDecl:carat_grant_clock"
-      },
-      {
-        "hash": "b621c6072ee742e0",
-        "file": "include/carat_cap.h",
-        "key": "FunctionDecl:carat_grant_out"
-      },
-      {
-        "hash": "ab8b1352e73cc2bd",
+        "hash": "22964e798beefaaa",
         "file": "include/carat_cap.h",
         "key": "FunctionDecl:carat_clock_now"
       },
       {
-        "hash": "3cb9abebda8e0296",
+        "hash": "e069970a86da28a2",
+        "file": "include/carat_cap.h",
+        "key": "FunctionDecl:carat_grant_clock"
+      },
+      {
+        "hash": "d49c95e365ec861f",
+        "file": "include/carat_cap.h",
+        "key": "FunctionDecl:carat_grant_out"
+      },
+      {
+        "hash": "31d58316a1090a71",
+        "file": "include/carat_cap.h",
+        "key": "FunctionDecl:carat_out_u64"
+      },
+      {
+        "hash": "5d778b99933622df",
         "file": "include/carat_cap.h",
         "key": "FunctionDecl:carat_out_write"
       },
       {
-        "hash": "185d7950d34094f6",
+        "hash": "d7a1eb6903d152b5",
         "file": "include/carat_cap.h",
-        "key": "FunctionDecl:carat_out_u64"
+        "key": "RecordDecl:#0"
+      },
+      {
+        "hash": "a37985258f518206",
+        "file": "include/carat_cap.h",
+        "key": "RecordDecl:#1"
+      },
+      {
+        "hash": "2247b441233a6f98",
+        "file": "include/carat_cap.h",
+        "key": "TypedefDecl:carat_cap_clock"
+      },
+      {
+        "hash": "7317de9dd195a4de",
+        "file": "include/carat_cap.h",
+        "key": "TypedefDecl:carat_cap_out"
       }
     ]
   },
   "include/carat_task.h": {
-    "hash": "af235c961b8c9281",
+    "hash": "3f002303ddce2d55",
     "items": [
       {
-        "hash": "d2dc402d0447b5ff",
-        "file": "include/carat_task.h",
-        "key": "TypedefDecl:carat_job_fn"
-      },
-      {
-        "hash": "10600d82ae5995e5",
-        "file": "include/carat_task.h",
-        "key": "RecordDecl:#0"
-      },
-      {
-        "hash": "35fddac1ce757c9a",
-        "file": "include/carat_task.h",
-        "key": "TypedefDecl:carat_scope"
-      },
-      {
-        "hash": "74e1991ebfdc3f16",
-        "file": "include/carat_task.h",
-        "key": "RecordDecl:#1"
-      },
-      {
-        "hash": "2b14a88606397d1a",
-        "file": "include/carat_task.h",
-        "key": "TypedefDecl:carat_child_"
-      },
-      {
-        "hash": "27fd2b3c2e6258f2",
-        "file": "include/carat_task.h",
-        "key": "RecordDecl:carat_scope"
-      },
-      {
-        "hash": "d658f5bca84ce473",
-        "file": "include/carat_task.h",
-        "key": "FunctionDecl:carat_scope_open"
-      },
-      {
-        "hash": "805f9a0b87ed7f46",
-        "file": "include/carat_task.h",
-        "key": "FunctionDecl:carat_scope_spawn"
-      },
-      {
-        "hash": "79cf24277dce26ff",
-        "file": "include/carat_task.h",
-        "key": "FunctionDecl:carat_scope_close"
-      },
-      {
-        "hash": "6080968e1e74dec5",
-        "file": "include/carat_task.h",
-        "key": "TypedefDecl:carat_index_fn"
-      },
-      {
-        "hash": "28892268f466b7e2",
+        "hash": "f5d183c66df5c596",
         "file": "include/carat_task.h",
         "key": "FunctionDecl:carat_par_for"
       },
       {
-        "hash": "7f62a8902413cfd7",
+        "hash": "0f24d80d9cfa35e1",
         "file": "include/carat_task.h",
-        "key": "Macro:CARAT_SCOPE_MAX"
+        "key": "FunctionDecl:carat_scope_close"
+      },
+      {
+        "hash": "98d85080bc298cd4",
+        "file": "include/carat_task.h",
+        "key": "FunctionDecl:carat_scope_open"
+      },
+      {
+        "hash": "75cd94e891cfd8e7",
+        "file": "include/carat_task.h",
+        "key": "FunctionDecl:carat_scope_spawn"
+      },
+      {
+        "hash": "af4a2c47b556f784",
+        "file": "include/carat_task.h",
+        "key": "RecordDecl:#0"
+      },
+      {
+        "hash": "b0ccaffea134002a",
+        "file": "include/carat_task.h",
+        "key": "RecordDecl:carat_scope"
+      },
+      {
+        "hash": "d3ba313ea72c5219",
+        "file": "include/carat_task.h",
+        "key": "TypedefDecl:carat_child_"
+      },
+      {
+        "hash": "ba42e8a00d5b6993",
+        "file": "include/carat_task.h",
+        "key": "TypedefDecl:carat_index_fn"
+      },
+      {
+        "hash": "f625fc0c170bf437",
+        "file": "include/carat_task.h",
+        "key": "TypedefDecl:carat_job_fn"
+      },
+      {
+        "hash": "fcb13127e8482082",
+        "file": "include/carat_task.h",
+        "key": "TypedefDecl:carat_scope"
       }
     ]
   },
   "examples/arena.h": {
-    "hash": "5091f9af48d473f3",
+    "hash": "b6aa7cf07e948c5d",
     "items": [
       {
-        "hash": "1d6e0f073eae3c53",
-        "file": "examples/arena.h",
-        "key": "RecordDecl:#0"
-      },
-      {
-        "hash": "d23c0351d154d8da",
-        "file": "examples/arena.h",
-        "key": "TypedefDecl:arena"
-      },
-      {
-        "hash": "1676bb1f0b2b512c",
-        "file": "examples/arena.h",
-        "key": "FunctionDecl:arena_init"
-      },
-      {
-        "hash": "736837b7eb7be2bc",
+        "hash": "e75116f29f44cc65",
         "file": "examples/arena.h",
         "key": "FunctionDecl:arena_alloc"
       },
       {
-        "hash": "b14c9e10c9341636",
+        "hash": "f4ea2f25cc8b0076",
         "file": "examples/arena.h",
         "key": "FunctionDecl:arena_alloc_array"
       },
       {
-        "hash": "bdfdb66aad0ed6a3",
-        "file": "examples/arena.h",
-        "key": "FunctionDecl:arena_reset"
-      },
-      {
-        "hash": "043238e0913bd472",
-        "file": "examples/arena.h",
-        "key": "FunctionDecl:arena_used"
-      },
-      {
-        "hash": "4a940a3c30a0142e",
+        "hash": "60aeb4201cd588d0",
         "file": "examples/arena.h",
         "key": "FunctionDecl:arena_cap"
       },
       {
-        "hash": "df3a0bcea86ac7ce",
+        "hash": "d6acff5aff348e5e",
         "file": "examples/arena.h",
         "key": "FunctionDecl:arena_generate"
       },
       {
-        "hash": "f6ffa634287ee695",
+        "hash": "eaf2922cc1a666aa",
         "file": "examples/arena.h",
-        "key": "FunctionDecl:law_arena_alloc_advances"
+        "key": "FunctionDecl:arena_init"
       },
       {
-        "hash": "9fcf9673c9224850",
+        "hash": "0b3453a29ead4669",
         "file": "examples/arena.h",
         "key": "FunctionDecl:arena_invariant"
       },
       {
-        "hash": "d8649e267d78b996",
+        "hash": "c7c0ce0ed3808c9f",
+        "file": "examples/arena.h",
+        "key": "FunctionDecl:arena_reset"
+      },
+      {
+        "hash": "36da15f8fa57cb54",
+        "file": "examples/arena.h",
+        "key": "FunctionDecl:arena_used"
+      },
+      {
+        "hash": "cb6dc1fd9e3e4fe8",
+        "file": "examples/arena.h",
+        "key": "FunctionDecl:law_arena_alloc_advances"
+      },
+      {
+        "hash": "2e12ff66af459a8a",
         "file": "examples/arena.h",
         "key": "FunctionDecl:law_arena_alloc_exact"
       },
@@ -336,586 +241,586 @@
         "hash": "33431efc0d3e2564",
         "file": "examples/arena.h",
         "key": "Macro:ARENA_PUSH_ARRAY"
+      },
+      {
+        "hash": "36a1ca523156d272",
+        "file": "examples/arena.h",
+        "key": "RecordDecl:#0"
+      },
+      {
+        "hash": "29d729bee44a3098",
+        "file": "examples/arena.h",
+        "key": "TypedefDecl:arena"
       }
     ]
   },
   "examples/bytebuf.h": {
-    "hash": "399587980825b31e",
+    "hash": "4dd0b11cf36234f2",
     "items": [
       {
-        "hash": "aaeef28ad47c959d",
-        "file": "examples/bytebuf.h",
-        "key": "RecordDecl:#0"
-      },
-      {
-        "hash": "9dafee68ae627071",
-        "file": "examples/bytebuf.h",
-        "key": "TypedefDecl:bytebuf"
-      },
-      {
-        "hash": "040770632bdd6079",
+        "hash": "ac491ba30156b995",
         "file": "examples/bytebuf.h",
         "key": "EnumDecl:#1"
       },
       {
-        "hash": "432e6aac1f41e3c7",
-        "file": "examples/bytebuf.h",
-        "key": "TypedefDecl:bytebuf_error"
-      },
-      {
-        "hash": "c840ad762b046db5",
-        "file": "examples/bytebuf.h",
-        "key": "FunctionDecl:bytebuf_free"
-      },
-      {
-        "hash": "e3caefdb42c44b13",
-        "file": "examples/bytebuf.h",
-        "key": "FunctionDecl:bytebuf_reserve"
-      },
-      {
-        "hash": "3960731b47fa1a7a",
+        "hash": "b9da9a4c58228036",
         "file": "examples/bytebuf.h",
         "key": "FunctionDecl:bytebuf_append"
       },
       {
-        "hash": "5ecc292e6d2f5d72",
+        "hash": "e33d5f53841d2dfc",
         "file": "examples/bytebuf.h",
-        "key": "FunctionDecl:bytebuf_join"
+        "key": "FunctionDecl:bytebuf_free"
       },
       {
-        "hash": "2a6ef728ef7458fc",
-        "file": "examples/bytebuf.h",
-        "key": "FunctionDecl:bytebuf_view"
-      },
-      {
-        "hash": "b72a8015d403af99",
+        "hash": "716f9c13526ef945",
         "file": "examples/bytebuf.h",
         "key": "FunctionDecl:bytebuf_generate"
       },
       {
-        "hash": "2d7fde203ae58d7c",
+        "hash": "0fbe43389821ac29",
+        "file": "examples/bytebuf.h",
+        "key": "FunctionDecl:bytebuf_join"
+      },
+      {
+        "hash": "4f3cbb55b4da1907",
+        "file": "examples/bytebuf.h",
+        "key": "FunctionDecl:bytebuf_reserve"
+      },
+      {
+        "hash": "8809d04c53bafb17",
+        "file": "examples/bytebuf.h",
+        "key": "FunctionDecl:bytebuf_view"
+      },
+      {
+        "hash": "cb542b48bf6a27f0",
         "file": "examples/bytebuf.h",
         "key": "FunctionDecl:law_bytebuf_append_concat"
+      },
+      {
+        "hash": "8c6b6980f7be22b2",
+        "file": "examples/bytebuf.h",
+        "key": "RecordDecl:#0"
+      },
+      {
+        "hash": "29be65eca59e2ce1",
+        "file": "examples/bytebuf.h",
+        "key": "TypedefDecl:bytebuf"
+      },
+      {
+        "hash": "f3249fbbd649925a",
+        "file": "examples/bytebuf.h",
+        "key": "TypedefDecl:bytebuf_error"
       }
     ]
   },
   "examples/gate.h": {
-    "hash": "31dd68b276b619fb",
+    "hash": "611d47711b9589ff",
     "items": [
       {
-        "hash": "e783c7f2d320d58c",
+        "hash": "67bab66268d8b60c",
         "file": "examples/gate.h",
         "key": "EnumDecl:#0"
       },
       {
-        "hash": "f69c3f1d3fc7f4f0",
-        "file": "examples/gate.h",
-        "key": "RecordDecl:#1"
-      },
-      {
-        "hash": "7fe4f07ddac44501",
-        "file": "examples/gate.h",
-        "key": "TypedefDecl:gate_tally"
-      },
-      {
-        "hash": "0b3cfe5b8f4893c2",
+        "hash": "afed28de11da95c3",
         "file": "examples/gate.h",
         "key": "FunctionDecl:gate_replay"
       },
       {
-        "hash": "de14e1fe27001fee",
+        "hash": "2adb0196fa844898",
         "file": "examples/gate.h",
         "key": "FunctionDecl:gate_report"
+      },
+      {
+        "hash": "a47558e1cc546b25",
+        "file": "examples/gate.h",
+        "key": "RecordDecl:#1"
+      },
+      {
+        "hash": "b085e47ee0628844",
+        "file": "examples/gate.h",
+        "key": "TypedefDecl:gate_tally"
       }
     ]
   },
   "examples/histo.h": {
-    "hash": "676630cb55b286ef",
+    "hash": "4b658f56bdab5a6d",
     "items": [
       {
-        "hash": "577b7c4cee7fe211",
+        "hash": "e6301836ce743d0c",
         "file": "examples/histo.h",
         "key": "EnumDecl:#0"
       },
       {
-        "hash": "f8a9331ccaf9927d",
+        "hash": "b864fcdc3ab83404",
         "file": "examples/histo.h",
         "key": "FunctionDecl:histo_bytes"
       },
       {
-        "hash": "0f2a7ce19f440d6b",
+        "hash": "a6eef4f78e1e969e",
         "file": "examples/histo.h",
         "key": "FunctionDecl:histo_digest"
       },
       {
-        "hash": "0eaf191e35fa3e19",
+        "hash": "4fe96753b2634a6e",
         "file": "examples/histo.h",
         "key": "FunctionDecl:law_histo_digest_sensitive"
       }
     ]
   },
   "examples/port.h": {
-    "hash": "411991e9980f7650",
+    "hash": "e4b8f57ca00df77c",
     "items": [
       {
-        "hash": "3ee2eaea6b6cd997",
-        "file": "examples/port.h",
-        "key": "StaticAssertDecl:evidence_floor"
-      },
-      {
-        "hash": "d851acf30fb5cc9a",
+        "hash": "60b10b94fe4139ae",
         "file": "examples/port.h",
         "key": "EnumDecl:#0"
       },
       {
-        "hash": "8a6fabe9a229d157",
+        "hash": "c2ee8b5cddb5dfc2",
         "file": "examples/port.h",
-        "key": "TypedefDecl:port_error"
+        "key": "FunctionDecl:law_port_roundtrip"
       },
       {
-        "hash": "8a5f257917b86deb",
+        "hash": "e758d23bdd962238",
         "file": "examples/port.h",
         "key": "FunctionDecl:port_parse"
       },
       {
-        "hash": "c200dfac31b04f07",
+        "hash": "68aa750b3af628c4",
         "file": "examples/port.h",
-        "key": "FunctionDecl:law_port_roundtrip"
+        "key": "StaticAssertDecl:evidence_floor"
+      },
+      {
+        "hash": "83ec5c291ae2087b",
+        "file": "examples/port.h",
+        "key": "TypedefDecl:port_error"
       }
     ]
   },
   "examples/ratelimit.h": {
-    "hash": "eb284d0ca7a693d7",
+    "hash": "ac0cfe5c7806e40e",
     "items": [
       {
-        "hash": "d6590912f3397608",
-        "file": "examples/ratelimit.h",
-        "key": "StaticAssertDecl:evidence_floor"
-      },
-      {
-        "hash": "4809d7b318809546",
-        "file": "examples/ratelimit.h",
-        "key": "RecordDecl:#0"
-      },
-      {
-        "hash": "b6ac671473034ee8",
-        "file": "examples/ratelimit.h",
-        "key": "TypedefDecl:ratelimit_bucket"
-      },
-      {
-        "hash": "8fddbc192661c37f",
-        "file": "examples/ratelimit.h",
-        "key": "FunctionDecl:ratelimit_tokens"
-      },
-      {
-        "hash": "7f2a40bb900f83e8",
-        "file": "examples/ratelimit.h",
-        "key": "FunctionDecl:ratelimit_capacity"
-      },
-      {
-        "hash": "c9ce01b9a98db859",
-        "file": "examples/ratelimit.h",
-        "key": "FunctionDecl:ratelimit_refill_per_s"
-      },
-      {
-        "hash": "39cc9e355a108e86",
-        "file": "examples/ratelimit.h",
-        "key": "FunctionDecl:ratelimit_last"
-      },
-      {
-        "hash": "7b1cef7d88eb61de",
+        "hash": "53a87d401770896a",
         "file": "examples/ratelimit.h",
         "key": "EnumDecl:#1"
       },
       {
-        "hash": "fb9230a7dc457d25",
-        "file": "examples/ratelimit.h",
-        "key": "TypedefDecl:ratelimit_error"
-      },
-      {
-        "hash": "683863e16b246b43",
-        "file": "examples/ratelimit.h",
-        "key": "FunctionDecl:ratelimit_new"
-      },
-      {
-        "hash": "62d646bf38e693d7",
-        "file": "examples/ratelimit.h",
-        "key": "FunctionDecl:ratelimit_take"
-      },
-      {
-        "hash": "e07e4382179d1e68",
-        "file": "examples/ratelimit.h",
-        "key": "FunctionDecl:ratelimit_invariant"
-      },
-      {
-        "hash": "5b0ef4513af9aac0",
+        "hash": "c51bef7642ad1994",
         "file": "examples/ratelimit.h",
         "key": "FunctionDecl:law_new_is_full"
       },
       {
-        "hash": "8a084ad92b6878ed",
-        "file": "examples/ratelimit.h",
-        "key": "FunctionDecl:law_take_spends_one"
-      },
-      {
-        "hash": "55a8019818450c14",
-        "file": "examples/ratelimit.h",
-        "key": "FunctionDecl:law_refusal_means_empty"
-      },
-      {
-        "hash": "3948d0f30ea0a7c4",
+        "hash": "171d67447ff6a28d",
         "file": "examples/ratelimit.h",
         "key": "FunctionDecl:law_refills_after_idle"
       },
       {
-        "hash": "b99de366a43a226b",
+        "hash": "6561a9d6a9d13f38",
+        "file": "examples/ratelimit.h",
+        "key": "FunctionDecl:law_refusal_means_empty"
+      },
+      {
+        "hash": "327d15b3181c20b2",
         "file": "examples/ratelimit.h",
         "key": "FunctionDecl:law_take_frame"
+      },
+      {
+        "hash": "bb4fc049eb05b6ca",
+        "file": "examples/ratelimit.h",
+        "key": "FunctionDecl:law_take_spends_one"
+      },
+      {
+        "hash": "58aa0efd1fc6abdc",
+        "file": "examples/ratelimit.h",
+        "key": "FunctionDecl:ratelimit_capacity"
+      },
+      {
+        "hash": "5434bf93ce8525f5",
+        "file": "examples/ratelimit.h",
+        "key": "FunctionDecl:ratelimit_invariant"
+      },
+      {
+        "hash": "a6e9915145e33112",
+        "file": "examples/ratelimit.h",
+        "key": "FunctionDecl:ratelimit_last"
+      },
+      {
+        "hash": "94ef342e0605acf0",
+        "file": "examples/ratelimit.h",
+        "key": "FunctionDecl:ratelimit_new"
+      },
+      {
+        "hash": "0ce89b516fefe679",
+        "file": "examples/ratelimit.h",
+        "key": "FunctionDecl:ratelimit_refill_per_s"
+      },
+      {
+        "hash": "6ff5b3907f5f00cb",
+        "file": "examples/ratelimit.h",
+        "key": "FunctionDecl:ratelimit_take"
+      },
+      {
+        "hash": "d779f6c846967946",
+        "file": "examples/ratelimit.h",
+        "key": "FunctionDecl:ratelimit_tokens"
+      },
+      {
+        "hash": "ff7dd28f206eb27e",
+        "file": "examples/ratelimit.h",
+        "key": "RecordDecl:#0"
+      },
+      {
+        "hash": "98b91efd8e74096a",
+        "file": "examples/ratelimit.h",
+        "key": "StaticAssertDecl:evidence_floor"
+      },
+      {
+        "hash": "213d7ce86ad81e95",
+        "file": "examples/ratelimit.h",
+        "key": "TypedefDecl:ratelimit_bucket"
+      },
+      {
+        "hash": "479a991dbec18024",
+        "file": "examples/ratelimit.h",
+        "key": "TypedefDecl:ratelimit_error"
       }
     ]
   },
   "examples/str8.h": {
-    "hash": "30a06c27fa2e1f1f",
+    "hash": "7026b974249865af",
     "items": [
       {
-        "hash": "5a34d7163975dd8c",
-        "file": "examples/str8.h",
-        "key": "RecordDecl:#0"
-      },
-      {
-        "hash": "92ef86d5d545f5b4",
-        "file": "examples/str8.h",
-        "key": "TypedefDecl:str8"
-      },
-      {
-        "hash": "2cdac1f58092dfdd",
-        "file": "examples/str8.h",
-        "key": "StaticAssertDecl:#1"
-      },
-      {
-        "hash": "d131749e212e8733",
-        "file": "examples/str8.h",
-        "key": "FunctionDecl:str8_slice"
-      },
-      {
-        "hash": "4e488df74882c27a",
-        "file": "examples/str8.h",
-        "key": "FunctionDecl:str8_eq"
-      },
-      {
-        "hash": "841b8609e4a46f1a",
-        "file": "examples/str8.h",
-        "key": "FunctionDecl:str8_has_prefix"
-      },
-      {
-        "hash": "e6dfd84386ebf9c5",
-        "file": "examples/str8.h",
-        "key": "FunctionDecl:law_str8_slice_inside"
-      },
-      {
-        "hash": "240473d5b2aa2d25",
+        "hash": "63e6bfef9706bab5",
         "file": "examples/str8.h",
         "key": "FunctionDecl:law_str8_eq_is_bytewise"
       },
       {
-        "hash": "b1a1ed6fd7a13edd",
+        "hash": "53de3855b769582f",
         "file": "examples/str8.h",
         "key": "FunctionDecl:law_str8_prefix_is_leading_bytes"
+      },
+      {
+        "hash": "b38809658f3b9a0e",
+        "file": "examples/str8.h",
+        "key": "FunctionDecl:law_str8_slice_inside"
+      },
+      {
+        "hash": "0dcd457d8bef593a",
+        "file": "examples/str8.h",
+        "key": "FunctionDecl:str8_eq"
+      },
+      {
+        "hash": "94c56440876676db",
+        "file": "examples/str8.h",
+        "key": "FunctionDecl:str8_has_prefix"
+      },
+      {
+        "hash": "169ef4df62d6b011",
+        "file": "examples/str8.h",
+        "key": "FunctionDecl:str8_slice"
       },
       {
         "hash": "2a97aaf46fc29a27",
         "file": "examples/str8.h",
         "key": "Macro:STR8"
+      },
+      {
+        "hash": "2f6ad4d0c4ca2a61",
+        "file": "examples/str8.h",
+        "key": "RecordDecl:#0"
+      },
+      {
+        "hash": "8df158481f26c184",
+        "file": "examples/str8.h",
+        "key": "StaticAssertDecl:#1"
+      },
+      {
+        "hash": "dbebebd44b47da26",
+        "file": "examples/str8.h",
+        "key": "TypedefDecl:str8"
       }
     ]
   },
   "neg/cost.h": {
-    "hash": "95d1b0f3416eef02",
+    "hash": "20977661a62c38b6",
     "items": [
       {
-        "hash": "778bb359a9cc3e63",
-        "file": "neg/cost.h",
-        "key": "FunctionDecl:cost_var_memcpy"
-      },
-      {
-        "hash": "0a8cbf27114b9f4f",
+        "hash": "1f5dc1292062eead",
         "file": "neg/cost.h",
         "key": "FunctionDecl:cost_const_memcpy_ok"
       },
       {
-        "hash": "7f1129b391f13a15",
+        "hash": "4667072c4d58ac47",
         "file": "neg/cost.h",
         "key": "FunctionDecl:cost_hidden_table"
       },
       {
-        "hash": "9983b640af31ebb4",
+        "hash": "42d0ce952f57adc4",
         "file": "neg/cost.h",
         "key": "FunctionDecl:cost_qsort_dispatch"
+      },
+      {
+        "hash": "04202e21a6f9a961",
+        "file": "neg/cost.h",
+        "key": "FunctionDecl:cost_var_memcpy"
       }
     ]
   },
   "neg/forge.h": {
-    "hash": "c41dc5c11bbba5a2",
+    "hash": "c4a8d61917a35d66",
     "items": [
       {
-        "hash": "9143eb76f632025a",
-        "file": "neg/forge.h",
-        "key": "FunctionDecl:forge_designated"
-      },
-      {
-        "hash": "abf926d77611504c",
-        "file": "neg/forge.h",
-        "key": "FunctionDecl:forge_positional"
-      },
-      {
-        "hash": "90bf0391239fc6b2",
-        "file": "neg/forge.h",
-        "key": "FunctionDecl:forge_memset"
-      },
-      {
-        "hash": "e1812624bcd3bc15",
+        "hash": "863f9ff871764078",
         "file": "neg/forge.h",
         "key": "FunctionDecl:forge_cast"
       },
       {
-        "hash": "8f0b32ca7aee95b2",
+        "hash": "4e0d82c40a48d371",
+        "file": "neg/forge.h",
+        "key": "FunctionDecl:forge_designated"
+      },
+      {
+        "hash": "d1f696b6da01f93a",
         "file": "neg/forge.h",
         "key": "FunctionDecl:forge_launder"
       },
       {
-        "hash": "ae3a8279d60bdfbe",
+        "hash": "d231d210ec9c2967",
+        "file": "neg/forge.h",
+        "key": "FunctionDecl:forge_memset"
+      },
+      {
+        "hash": "89efb74e1d050473",
+        "file": "neg/forge.h",
+        "key": "FunctionDecl:forge_positional"
+      },
+      {
+        "hash": "9ecb366a7612cad6",
         "file": "neg/forge.h",
         "key": "FunctionDecl:forge_union"
       }
     ]
   },
   "neg/forge2.h": {
-    "hash": "9662051a77ee9bb4",
+    "hash": "f05555e0c82e5363",
     "items": [
       {
-        "hash": "9356cea6f63f63af",
-        "file": "neg/forge2.h",
-        "key": "FunctionDecl:forge2_void_detour"
-      },
-      {
-        "hash": "44860b0880a47cff",
+        "hash": "f0bcea914268e45c",
         "file": "neg/forge2.h",
         "key": "FunctionDecl:forge2_fnptr"
       },
       {
-        "hash": "979b105abb83e0f0",
+        "hash": "0486b1fa74972520",
         "file": "neg/forge2.h",
         "key": "FunctionDecl:forge2_redeclare"
+      },
+      {
+        "hash": "88235b506e8e741d",
+        "file": "neg/forge2.h",
+        "key": "FunctionDecl:forge2_void_detour"
       }
     ]
   },
   "neg/forge3.h": {
-    "hash": "369a2ae7948f1f3f",
+    "hash": "a1b3d81ecee515a6",
     "items": [
       {
-        "hash": "f965cddbc5fdab8c",
-        "file": "neg/forge3.h",
-        "key": "FunctionDecl:forge3_typedef_cap"
-      },
-      {
-        "hash": "50572ad1c40d11be",
-        "file": "neg/forge3.h",
-        "key": "FunctionDecl:forge3_typedef_untrusted"
-      },
-      {
-        "hash": "adb9314e2ff489cc",
-        "file": "neg/forge3.h",
-        "key": "FunctionDecl:forge3_typedef_priv"
-      },
-      {
-        "hash": "0f4f08a556ece5ee",
-        "file": "neg/forge3.h",
-        "key": "FunctionDecl:forge3_wrap_memcpy"
-      },
-      {
-        "hash": "5e190a29cb793523",
-        "file": "neg/forge3.h",
-        "key": "FunctionDecl:forge3_wrap_untrusted"
-      },
-      {
-        "hash": "cc62d9f4f60dfac0",
-        "file": "neg/forge3.h",
-        "key": "FunctionDecl:forge3_wrap_union"
-      },
-      {
-        "hash": "8d15038f4e6443cf",
-        "file": "neg/forge3.h",
-        "key": "FunctionDecl:forge3_wrap_zero_init"
-      },
-      {
-        "hash": "f5b72156559651f1",
+        "hash": "c7c152199d09c092",
         "file": "neg/forge3.h",
         "key": "FunctionDecl:forge3_file_scope"
       },
       {
-        "hash": "ae472f675b49072a",
+        "hash": "ecf81942e3c394ff",
         "file": "neg/forge3.h",
         "key": "FunctionDecl:forge3_local_static"
       },
       {
-        "hash": "870485f875965ffa",
+        "hash": "b7c175d6a97f5fc5",
         "file": "neg/forge3.h",
         "key": "FunctionDecl:forge3_static_lib"
       },
       {
-        "hash": "651d534adb420b81",
+        "hash": "f8c16f035790ee10",
+        "file": "neg/forge3.h",
+        "key": "FunctionDecl:forge3_typedef_cap"
+      },
+      {
+        "hash": "494443c33f4ff868",
+        "file": "neg/forge3.h",
+        "key": "FunctionDecl:forge3_typedef_priv"
+      },
+      {
+        "hash": "2012411d46a15e60",
+        "file": "neg/forge3.h",
+        "key": "FunctionDecl:forge3_typedef_untrusted"
+      },
+      {
+        "hash": "9202e255236f8042",
+        "file": "neg/forge3.h",
+        "key": "FunctionDecl:forge3_wrap_memcpy"
+      },
+      {
+        "hash": "b851daa6926ea938",
         "file": "neg/forge3.h",
         "key": "FunctionDecl:forge3_wrap_ok"
+      },
+      {
+        "hash": "937585c2d6c429e8",
+        "file": "neg/forge3.h",
+        "key": "FunctionDecl:forge3_wrap_union"
+      },
+      {
+        "hash": "7ccc0524fba9cb2d",
+        "file": "neg/forge3.h",
+        "key": "FunctionDecl:forge3_wrap_untrusted"
+      },
+      {
+        "hash": "a51dca10ba12b0ca",
+        "file": "neg/forge3.h",
+        "key": "FunctionDecl:forge3_wrap_zero_init"
       }
     ]
   },
   "neg/forge3b.h": {
-    "hash": "3e4879aaf87cc560",
+    "hash": "3819012ce967d493",
     "items": [
       {
-        "hash": "576871a2467aa57e",
-        "file": "neg/forge3b.h",
-        "key": "RecordDecl:forge3b_fake"
-      },
-      {
-        "hash": "37c73a5aa983cbd3",
+        "hash": "3fa60aecb0a5da17",
         "file": "neg/forge3b.h",
         "key": "FunctionDecl:carat_out_write"
       },
       {
-        "hash": "8071bb7a882938af",
+        "hash": "1cc8d29b9dc92158",
         "file": "neg/forge3b.h",
         "key": "FunctionDecl:forge3b_go"
+      },
+      {
+        "hash": "67cfe70bf645b106",
+        "file": "neg/forge3b.h",
+        "key": "RecordDecl:forge3b_fake"
       }
     ]
   },
   "neg/neg.h": {
-    "hash": "ec09c6cdb46525f4",
+    "hash": "7add5f98c9754af7",
     "items": [
       {
-        "hash": "dd0f622d2e0ec97f",
+        "hash": "32f562a1bc2de985",
         "file": "neg/neg.h",
         "key": "FunctionDecl:neg_alloc"
       },
       {
-        "hash": "e15c402fd269e63d",
+        "hash": "035bc86a94d788e9",
         "file": "neg/neg.h",
         "key": "FunctionDecl:neg_ambient"
       },
       {
-        "hash": "c68e102b2faa51f4",
-        "file": "neg/neg.h",
-        "key": "FunctionDecl:neg_uses"
-      },
-      {
-        "hash": "11b3e53c038a29d4",
-        "file": "neg/neg.h",
-        "key": "FunctionDecl:neg_label"
-      },
-      {
-        "hash": "a20bd1d4874b8ef3",
-        "file": "neg/neg.h",
-        "key": "FunctionDecl:neg_tier"
-      },
-      {
-        "hash": "0be02b77772f439a",
-        "file": "neg/neg.h",
-        "key": "FunctionDecl:neg_private"
-      },
-      {
-        "hash": "4d2acc63b34f74f7",
-        "file": "neg/neg.h",
-        "key": "FunctionDecl:neg_recurse"
-      },
-      {
-        "hash": "815b6f0b3c4cd855",
+        "hash": "c2b7201986568d30",
         "file": "neg/neg.h",
         "key": "FunctionDecl:neg_dispatch"
       },
       {
-        "hash": "a22ddb8127179995",
-        "file": "neg/neg.h",
-        "key": "FunctionDecl:neg_raw_thread"
-      },
-      {
-        "hash": "870fb3dbe51b0208",
-        "file": "neg/neg.h",
-        "key": "FunctionDecl:neg_grant"
-      },
-      {
-        "hash": "b30815e3f118124d",
-        "file": "neg/neg.h",
-        "key": "FunctionDecl:neg_parser"
-      },
-      {
-        "hash": "5981153352eb658a",
+        "hash": "846c861b08f1ada1",
         "file": "neg/neg.h",
         "key": "FunctionDecl:neg_foreign"
       },
       {
-        "hash": "f14f93852266c6db",
+        "hash": "8a0b258c5dc015a2",
+        "file": "neg/neg.h",
+        "key": "FunctionDecl:neg_grant"
+      },
+      {
+        "hash": "a2b7fb0430419b15",
+        "file": "neg/neg.h",
+        "key": "FunctionDecl:neg_label"
+      },
+      {
+        "hash": "2471ba590ac6737d",
+        "file": "neg/neg.h",
+        "key": "FunctionDecl:neg_parser"
+      },
+      {
+        "hash": "9db712cebdd494cc",
+        "file": "neg/neg.h",
+        "key": "FunctionDecl:neg_private"
+      },
+      {
+        "hash": "75530e6fa85abea0",
+        "file": "neg/neg.h",
+        "key": "FunctionDecl:neg_raw_thread"
+      },
+      {
+        "hash": "0a909968ece0d8fb",
+        "file": "neg/neg.h",
+        "key": "FunctionDecl:neg_recurse"
+      },
+      {
+        "hash": "360a224e2b646196",
         "file": "neg/neg.h",
         "key": "FunctionDecl:neg_take_twice"
+      },
+      {
+        "hash": "e4ea950ccd33d935",
+        "file": "neg/neg.h",
+        "key": "FunctionDecl:neg_tier"
+      },
+      {
+        "hash": "ef3284298bf2be91",
+        "file": "neg/neg.h",
+        "key": "FunctionDecl:neg_uses"
       }
     ]
   },
   "neg/noguard.h": {
-    "hash": "c857b7c6e6c9b342",
+    "hash": "78d809304df89ed7",
     "items": [
       {
-        "hash": "c656a2313da76f23",
+        "hash": "ed5c3d532fda8c2f",
         "file": "neg/noguard.h",
         "key": "FunctionDecl:noguard_one"
       }
     ]
   },
   "neg/poire.h": {
-    "hash": "a96cf9ff8c98e24f",
+    "hash": "28393d2c6028a117",
     "items": [
       {
-        "hash": "ebed1843a497a4cd",
-        "file": "neg/poire.h",
-        "key": "FunctionDecl:poire_strcpy"
-      },
-      {
-        "hash": "4f11731991ed348b",
-        "file": "neg/poire.h",
-        "key": "FunctionDecl:poire_realloc"
-      },
-      {
-        "hash": "57e3966a3fcbdfd0",
-        "file": "neg/poire.h",
-        "key": "FunctionDecl:poire_mul"
-      },
-      {
-        "hash": "6ca43098252c6e31",
-        "file": "neg/poire.h",
-        "key": "FunctionDecl:poire_pun"
-      },
-      {
-        "hash": "1c7e461ccc73bf0f",
-        "file": "neg/poire.h",
-        "key": "FunctionDecl:poire_shlemiel"
-      },
-      {
-        "hash": "3a37433ffe584e62",
+        "hash": "bc74266844167695",
         "file": "neg/poire.h",
         "key": "FunctionDecl:poire_lp64"
       },
       {
-        "hash": "b489fe184caee0a6",
+        "hash": "bf9a99b76a14356c",
+        "file": "neg/poire.h",
+        "key": "FunctionDecl:poire_mul"
+      },
+      {
+        "hash": "d1b1e3e0dde1ce3e",
+        "file": "neg/poire.h",
+        "key": "FunctionDecl:poire_pun"
+      },
+      {
+        "hash": "b76eb6c561780486",
+        "file": "neg/poire.h",
+        "key": "FunctionDecl:poire_realloc"
+      },
+      {
+        "hash": "da95d53f6e61970a",
+        "file": "neg/poire.h",
+        "key": "FunctionDecl:poire_shlemiel"
+      },
+      {
+        "hash": "046336077557f2e9",
         "file": "neg/poire.h",
         "key": "FunctionDecl:poire_stack"
       },
       {
-        "hash": "7f8288eb63e979de",
+        "hash": "bfff42327f97f248",
         "file": "neg/poire.h",
-        "key": "VarDecl:poire_count"
-      },
-      {
-        "hash": "ce11741e61aae17c",
-        "file": "neg/poire.h",
-        "key": "Macro:POIRE_SCALE"
+        "key": "FunctionDecl:poire_strcpy"
       },
       {
         "hash": "fae4778fce1f47bb",
@@ -926,66 +831,61 @@
         "hash": "1295425f5ff0b5f0",
         "file": "neg/poire.h",
         "key": "Macro:POIRE_MAX"
+      },
+      {
+        "hash": "ce11741e61aae17c",
+        "file": "neg/poire.h",
+        "key": "Macro:POIRE_SCALE"
+      },
+      {
+        "hash": "049956aa0753b7a8",
+        "file": "neg/poire.h",
+        "key": "VarDecl:poire_count"
       }
     ]
   },
   "neg/subset.h": {
-    "hash": "9b5bee86e356bb7d",
+    "hash": "82186d143bd3f4ae",
     "items": [
       {
-        "hash": "53c5f9978e416c78",
-        "file": "neg/subset.h",
-        "key": "RecordDecl:#0"
-      },
-      {
-        "hash": "b8e545a43042e095",
-        "file": "neg/subset.h",
-        "key": "TypedefDecl:str8_like"
-      },
-      {
-        "hash": "8913490bdff0fc59",
+        "hash": "9085a393f7e281a7",
         "file": "neg/subset.h",
         "key": "FunctionDecl:subset_asm"
       },
       {
-        "hash": "8d29e0f441bd6093",
-        "file": "neg/subset.h",
-        "key": "FunctionDecl:subset_stmt_expr"
-      },
-      {
-        "hash": "d87fa558c5b75fcc",
-        "file": "neg/subset.h",
-        "key": "FunctionDecl:subset_generic"
-      },
-      {
-        "hash": "1ae49ca04aa6c500",
-        "file": "neg/subset.h",
-        "key": "FunctionDecl:subset_ptr_to_int"
-      },
-      {
-        "hash": "9c9c9504172f6d72",
-        "file": "neg/subset.h",
-        "key": "FunctionDecl:subset_int_to_ptr"
-      },
-      {
-        "hash": "a02fe37376c15cf7",
-        "file": "neg/subset.h",
-        "key": "FunctionDecl:subset_computed_goto"
-      },
-      {
-        "hash": "d3eea08461dd4729",
-        "file": "neg/subset.h",
-        "key": "FunctionDecl:subset_lookup"
-      },
-      {
-        "hash": "c48454ef8012f5a7",
+        "hash": "0b9a480dc4c5fc93",
         "file": "neg/subset.h",
         "key": "FunctionDecl:subset_byte_view"
       },
       {
-        "hash": "8da9110f29ece352",
+        "hash": "d1a24616282d4aa8",
         "file": "neg/subset.h",
-        "key": "Macro:SUBSET_PICK"
+        "key": "FunctionDecl:subset_computed_goto"
+      },
+      {
+        "hash": "b24032d311092043",
+        "file": "neg/subset.h",
+        "key": "FunctionDecl:subset_generic"
+      },
+      {
+        "hash": "54a229b50be2799a",
+        "file": "neg/subset.h",
+        "key": "FunctionDecl:subset_int_to_ptr"
+      },
+      {
+        "hash": "3de70bcc6efc39b3",
+        "file": "neg/subset.h",
+        "key": "FunctionDecl:subset_lookup"
+      },
+      {
+        "hash": "989a5cb0e5ee47ad",
+        "file": "neg/subset.h",
+        "key": "FunctionDecl:subset_ptr_to_int"
+      },
+      {
+        "hash": "1e653f5777bafe3f",
+        "file": "neg/subset.h",
+        "key": "FunctionDecl:subset_stmt_expr"
       },
       {
         "hash": "eaad7785aa91d19b",
@@ -998,6 +898,11 @@
         "key": "Macro:SUBSET_NAME"
       },
       {
+        "hash": "8da9110f29ece352",
+        "file": "neg/subset.h",
+        "key": "Macro:SUBSET_PICK"
+      },
+      {
         "hash": "b4a3fba7773f3cef",
         "file": "neg/subset.h",
         "key": "Macro:SUBSET_SUM"
@@ -1006,6 +911,16 @@
         "hash": "9b17266fab90c076",
         "file": "neg/subset.h",
         "key": "Macro:SUBSET_VIEW"
+      },
+      {
+        "hash": "2d916ff62f98f2b0",
+        "file": "neg/subset.h",
+        "key": "RecordDecl:#0"
+      },
+      {
+        "hash": "a3332983a2693184",
+        "file": "neg/subset.h",
+        "key": "TypedefDecl:str8_like"
       }
     ]
   }

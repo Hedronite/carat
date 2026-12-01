@@ -617,15 +617,6 @@
       },
       {
         "schema": "carat.diagnostic/1",
-        "code": "CARAT-CONC-003",
-        "module": "poire",
-        "fn": "done_",
-        "message": "'done_' is volatile: volatile is neither atomic nor ordered, so it does not synchronize threads",
-        "patch": "_Atomic, a carat_scope join, or a lock",
-        "severity": "error"
-      },
-      {
-        "schema": "carat.diagnostic/1",
         "code": "CARAT-MEM-001",
         "module": "poire",
         "fn": "poire_realloc",
@@ -668,6 +659,15 @@
         "message": "strlen() inside a loop in poire_shlemiel: each pass rescans the string (quadratic)",
         "patch": "compute the length once, or carry a str8",
         "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-CONC-003",
+        "module": "poire",
+        "fn": "done_",
+        "message": "'done_' is volatile: volatile is neither atomic nor ordered, so it does not synchronize threads",
+        "patch": "_Atomic, a carat_scope join, or a lock",
+        "severity": "error"
       },
       {
         "schema": "carat.diagnostic/1",
@@ -763,27 +763,6 @@
     "diags": [
       {
         "schema": "carat.diagnostic/1",
-        "code": "CARAT-CC-001",
-        "module": "subset",
-        "message": "neg/subset.c:10:39: error: use of GNU statement expression extension [-Werror,-Wgnu-statement-expression]",
-        "severity": "error"
-      },
-      {
-        "schema": "carat.diagnostic/1",
-        "code": "CARAT-CC-001",
-        "module": "subset",
-        "message": "neg/subset.c:19:18: error: use of GNU address-of-label extension [-Werror,-Wgnu-label-as-value]",
-        "severity": "error"
-      },
-      {
-        "schema": "carat.diagnostic/1",
-        "code": "CARAT-CC-001",
-        "module": "subset",
-        "message": "neg/subset.c:20:15: error: use of GNU indirect-goto extension [-Werror,-Wgnu-label-as-value]",
-        "severity": "error"
-      },
-      {
-        "schema": "carat.diagnostic/1",
         "code": "CARAT-SLACK-003",
         "module": "subset",
         "fn": "subset_asm",
@@ -862,6 +841,27 @@
         "message": "concurrency ceiling 'tasks' (default), measured 'sequential'",
         "patch": "CARAT_CONCURRENCY(\"sequential\")",
         "severity": "note"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-CC-001",
+        "module": "subset",
+        "message": "neg/subset.c:10: warning: use of GNU statement expression extension [-Wgnu-statement-expression]",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-CC-001",
+        "module": "subset",
+        "message": "neg/subset.c:19: warning: use of GNU address-of-label extension [-Wgnu-label-as-value]",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-CC-001",
+        "module": "subset",
+        "message": "neg/subset.c:20: warning: use of GNU indirect-goto extension [-Wgnu-label-as-value]",
+        "severity": "error"
       },
       {
         "schema": "carat.diagnostic/1",
@@ -1050,24 +1050,6 @@
       },
       {
         "schema": "carat.diagnostic/1",
-        "code": "CARAT-COST-001",
-        "module": "forge3",
-        "fn": "forge3_static_lib",
-        "message": "cost ceiling alloc=0 exceeded: measured 1 (malloc() in forge3_sneaky_lib)",
-        "patch": "raise to alloc=1 (a weakening: needs a signature) or remove the cost",
-        "severity": "error"
-      },
-      {
-        "schema": "carat.diagnostic/1",
-        "code": "CARAT-AUTH-001",
-        "module": "forge3",
-        "fn": "forge3_static_lib",
-        "message": "ambient authority: printf() in forge3_sneaky_lib reaches the OS (out) outside a capability",
-        "patch": "take a carat_cap_out parameter and call its capability function",
-        "severity": "error"
-      },
-      {
-        "schema": "carat.diagnostic/1",
         "code": "CARAT-ALLOW-001",
         "module": "forge3",
         "fn": "forge3_sneaky_lib",
@@ -1089,6 +1071,24 @@
         "code": "CARAT-AUTH-001",
         "module": "forge3",
         "fn": "forge3_sneaky_lib",
+        "message": "ambient authority: printf() in forge3_sneaky_lib reaches the OS (out) outside a capability",
+        "patch": "take a carat_cap_out parameter and call its capability function",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-COST-001",
+        "module": "forge3",
+        "fn": "forge3_static_lib",
+        "message": "cost ceiling alloc=0 exceeded: measured 1 (malloc() in forge3_sneaky_lib)",
+        "patch": "raise to alloc=1 (a weakening: needs a signature) or remove the cost",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-AUTH-001",
+        "module": "forge3",
+        "fn": "forge3_static_lib",
         "message": "ambient authority: printf() in forge3_sneaky_lib reaches the OS (out) outside a capability",
         "patch": "take a carat_cap_out parameter and call its capability function",
         "severity": "error"
@@ -1167,6 +1167,24 @@
       },
       {
         "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-002",
+        "module": "forge3",
+        "fn": "forge3_wrap_zero_init",
+        "message": "a carat_cap_out is zero-initialized implicitly in forge3_wrap_zero_init; only carat may construct it",
+        "patch": "obtain it from carat's constructor or grant",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
+        "code": "CARAT-PRIV-002",
+        "module": "forge3",
+        "fn": "forge3_local_static",
+        "message": "static/file-scope variable 'local_zero' constructs carat_cap_out without its constructor; only carat may construct it",
+        "patch": "obtain it from carat's constructor or grant at run time",
+        "severity": "error"
+      },
+      {
+        "schema": "carat.diagnostic/1",
         "code": "CARAT-PRIV-005",
         "module": "forge3",
         "fn": "forge3_wrap_union",
@@ -1176,11 +1194,10 @@
       },
       {
         "schema": "carat.diagnostic/1",
-        "code": "CARAT-PRIV-002",
+        "code": "CARAT-PRIV-005",
         "module": "forge3",
-        "fn": "forge3_wrap_zero_init",
-        "message": "a carat_cap_out is zero-initialized implicitly in forge3_wrap_zero_init; only carat may construct it",
-        "patch": "obtain it from carat's constructor or grant",
+        "message": "a union in (file scope) overlays carat_cap_out, which reads its private fields as another type",
+        "patch": "no unions over carat's private types",
         "severity": "error"
       },
       {
@@ -1202,27 +1219,10 @@
       },
       {
         "schema": "carat.diagnostic/1",
-        "code": "CARAT-PRIV-005",
-        "module": "forge3",
-        "message": "a union in (file scope) overlays carat_cap_out, which reads its private fields as another type",
-        "patch": "no unions over carat's private types",
-        "severity": "error"
-      },
-      {
-        "schema": "carat.diagnostic/1",
         "code": "CARAT-PRIV-002",
         "module": "forge3",
         "fn": "g_forge3_union",
         "message": "static/file-scope variable 'g_forge3_union' constructs carat_cap_out without its constructor; only carat may construct it",
-        "patch": "obtain it from carat's constructor or grant at run time",
-        "severity": "error"
-      },
-      {
-        "schema": "carat.diagnostic/1",
-        "code": "CARAT-PRIV-002",
-        "module": "forge3",
-        "fn": "forge3_local_static",
-        "message": "static/file-scope variable 'local_zero' constructs carat_cap_out without its constructor; only carat may construct it",
         "patch": "obtain it from carat's constructor or grant at run time",
         "severity": "error"
       },

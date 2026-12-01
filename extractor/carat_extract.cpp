@@ -15,6 +15,7 @@
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/Version.h"
 #include "clang/Frontend/CompilerInstance.h"
+#include "clang/Frontend/FrontendOptions.h"
 #include "clang/Frontend/FrontendPluginRegistry.h"
 #include "clang/Lex/Lexer.h"
 #include "clang/Lex/MacroArgs.h"
@@ -188,6 +189,7 @@ struct RecordFact {
   bool is_anonymous = false;
   std::string decl_file;
   unsigned decl_line = 0;
+  std::string enclosing_fn;
   uint64_t size_bytes = 0;
   uint64_t align_bytes = 0;
   uint64_t padding_bytes = 0;
@@ -622,6 +624,8 @@ static void write_facts_json() {
     ro["is_anonymous"] = r.is_anonymous;
     ro["decl_file"] = r.decl_file;
     ro["decl_line"] = static_cast<int64_t>(r.decl_line);
+    if (r.enclosing_fn.empty()) ro["enclosing_fn"] = nullptr;
+    else ro["enclosing_fn"] = r.enclosing_fn;
     ro["size_bytes"] = static_cast<int64_t>(r.size_bytes);
     ro["align_bytes"] = static_cast<int64_t>(r.align_bytes);
     ro["padding_bytes"] = static_cast<int64_t>(r.padding_bytes);
@@ -818,7 +822,10 @@ public:
         auto off = SM.getFileOffset(Loc);
         auto eol = line.find('\n', off);
         StringRef rest = line.slice(off, eol);
-        if (rest.contains("once")) saw_pragma_once = true;
+        if (rest.contains("once")) {
+          saw_pragma_once = true;
+          g_facts.include_guard = true;
+        }
       }
     }
   }
@@ -849,6 +856,10 @@ public:
   void MacroDefined(const Token &MacroNameTok, const MacroDirective *MD) override {
     const MacroInfo *MI = MD->getMacroInfo();
     if (!MI) return;
+    if (SM.isInSystemHeader(MacroNameTok.getLocation()) ||
+        SM.isWrittenInBuiltinFile(MacroNameTok.getLocation()) ||
+        SM.isWrittenInCommandLineFile(MacroNameTok.getLocation()))
+      return;
     PresumedLoc PL = SM.getPresumedLoc(MacroNameTok.getLocation());
     if (!PL.isValid()) return;
     std::string f = norm_path(PL.getFilename());
@@ -873,6 +884,8 @@ public:
       if (hdr_directives.size() == 1 && hdr_directives[0].first == "ifndef" &&
           name == hdr_guard_macro && !MI->isFunctionLike() && body.empty()) {
         hdr_directives.push_back({"define", name});
+        g_facts.include_guard = true;
+        if (g_facts.header_conditionals > 0) g_facts.header_conditionals -= 1;
         return; // include guard macro
       }
     }
@@ -1075,6 +1088,7 @@ class CaratASTVisitor : public RecursiveASTVisitor<CaratASTVisitor> {
 
 public:
   CaratASTVisitor(ASTContext &ctx) : Ctx(ctx), SM(ctx.getSourceManager()) {}
+  bool shouldVisitImplicitCode() const { return true; }
 
   std::string loc_file(SourceLocation L) {
     if (L.isInvalid()) return "";
@@ -1099,6 +1113,7 @@ public:
     rf.is_anonymous = rf.name.empty();
     rf.decl_file = f;
     rf.decl_line = loc_line(RD->getLocation());
+    rf.enclosing_fn = cur_fn;
     if (!RD->isInvalidDecl()) {
       const ASTRecordLayout &layout = Ctx.getASTRecordLayout(RD);
       rf.size_bytes = layout.getSize().getQuantity();
@@ -1136,8 +1151,8 @@ public:
 
   bool TraverseFunctionDecl(FunctionDecl *FD) {
     std::string f = loc_file(FD->getLocation());
-    if (!is_project_file(f) && !FD->doesThisDeclarationHaveABody()) return true;
-    bool in_proj = is_project_file(f) && f.rfind("include/", 0) != 0;
+    if (!is_project_file(f)) return true;
+    bool in_proj = f.rfind("include/", 0) != 0;
     if (!FD->isImplicit() && in_proj) {
       DeclFact df;
       df.name = FD->getNameAsString();
@@ -1336,7 +1351,8 @@ public:
 
   bool VisitImplicitValueInitExpr(ImplicitValueInitExpr *IVE) {
     std::string f = loc_file(IVE->getBeginLoc());
-    if (!is_project_file(f) || f.rfind("include/", 0) == 0) return true;
+    if (!f.empty() && (!is_project_file(f) || f.rfind("include/", 0) == 0)) return true;
+    if (f.empty() && !cur_body) return true;
     InitFact inf{"ImplicitValueInitExpr", make_type_ref(IVE->getType(), Ctx), loc_line(IVE->getBeginLoc())};
     if (cur_body) cur_body->inits.push_back(std::move(inf));
     return true;
@@ -1569,8 +1585,10 @@ public:
     }
 
     g_facts.ast_done = true;
-    // If diagnostics had hard errors (so IR pass won't run), flush partial facts now.
-    if (CI.getDiagnostics().hasErrorOccurred()) write_facts_json();
+    // If syntax-only (e.g. datum hash/items on a .h) or hard errors occurred, write facts now.
+    if (CI.getDiagnostics().hasErrorOccurred() ||
+        CI.getFrontendOpts().ProgramAction == frontend::ParseSyntaxOnly)
+      write_facts_json();
   }
 };
 
@@ -1588,6 +1606,7 @@ protected:
         g_facts.input_file = inp;
         g_facts.module_name = module_name_of(inp);
         g_facts.header_file = header_for(inp);
+        g_facts.include_guard = g_facts.header_file.empty();
         g_facts.clang_version = getClangFullVersion();
         g_facts.llvm_version = LLVM_VERSION_STRING;
         if (!saved_out.empty()) g_facts.out_path = saved_out;
@@ -1652,6 +1671,7 @@ struct CaratIRPass : public llvm::PassInfoMixin<CaratIRPass> {
       std::string fname = F.getName().str();
       bool internal = F.hasLocalLinkage();
       std::string key = internal ? (g_facts.module_name + "::" + fname) : fname;
+      if (!g_facts.functions.count(key)) continue;
       FnFact &ff = g_facts.functions[key];
       ff.name = fname;
       ff.key = key;

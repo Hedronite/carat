@@ -1,27 +1,26 @@
 #!/usr/bin/env bun
-// carat: the Carat inspector. Reads clang's IR and AST; measures every habit
-// against its datum; proves laws with CBMC; enforces evidence floors.
+// carat: the Carat inspector & judge. Reads carat.facts/1 (from the Clang 23 C++
+// extractor) and CBMC --json-ui; never parses C source, LLVM IR, or AST dumps.
 //
 //   bun tools/carat.ts check [files...] [--json]
 //   bun tools/carat.ts bounds <function> [files...]
-//   bun tools/carat.ts datum items <header>
-//   bun tools/carat.ts datum lock [headers...]      write datum.lock
-//   bun tools/carat.ts datum diff [headers...]      compare with datum.lock
-//   bun tools/carat.ts prove [modules...]           write evidence/ledger.json
-//   bun tools/carat.ts spec <batch.json>            law mutation: does a law notice?
-//
-// Prototype quality: regexes over textual IR, one file per module.
+//   bun tools/carat.ts datum items|hash|lock|diff [headers...]
+//   bun tools/carat.ts prove [modules...] [--stale]
+//   bun tools/carat.ts spec <batch.json>
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
+const ANALYSIS_CC = "/opt/homebrew/opt/llvm@23/bin/clang";
+const EXTRACTOR_DYLIB = "extractor/carat_extract.dylib";
 const INC = ["-Iinclude", "-Iexamples"];
 const STD = "-std=c23";
 const WARN = [
   "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-Wshadow", "-Wconversion", "-Wdouble-promotion",
   "-Wformat=2", "-Wundef", "-Wstrict-prototypes", "-Wmissing-prototypes", "-Wswitch-enum", "-Wvla",
 ];
+const WARN_NO_WERROR = WARN.filter((w) => w !== "-Werror");
 const GUARDS = [
   "-fsanitize=signed-integer-overflow,unsigned-integer-overflow,shift,integer-divide-by-zero,bounds,implicit-integer-truncation,pointer-overflow",
   "-fsanitize-trap=all",
@@ -34,8 +33,8 @@ type CostKind = (typeof COST_KINDS)[number];
 const INF = Number.POSITIVE_INFINITY;
 
 // ---------------------------------------------------------------- shell
-function run(cmd: string[], opts: { allowFail?: boolean; timeout?: number } = {}) {
-  const p = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe", timeout: opts.timeout });
+function run(cmd: string[], opts: { allowFail?: boolean; timeout?: number; env?: Record<string, string> } = {}) {
+  const p = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe", timeout: opts.timeout, env: opts.env ? { ...process.env, ...opts.env } : process.env });
   const out = p.stdout.toString();
   const err = p.stderr.toString();
   if (p.exitCode !== 0 && !opts.allowFail) {
@@ -44,9 +43,73 @@ function run(cmd: string[], opts: { allowFail?: boolean; timeout?: number } = {}
   return { code: p.exitCode ?? 1, out, err, killed: !!p.signalCode || p.exitCode === null };
 }
 
+async function runAsync(cmd: string[], opts: { allowFail?: boolean; timeout?: number; env?: Record<string, string> } = {}) {
+  const p = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", timeout: opts.timeout, env: opts.env ? { ...process.env, ...opts.env } : process.env });
+  const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+  const code = await p.exited;
+  if (code !== 0 && !opts.allowFail) throw new Error(`${cmd.join(" ")}\n${err}`);
+  return { code, out, err, killed: !!p.signalCode };
+}
+
+// ---------------------------------------------------------------- carat.facts/1 types
+type TypeRef = { written: string; canonical: string; is_pointer?: boolean; is_const?: boolean; is_volatile?: boolean; record_id?: string | null };
+type CallSite = {
+  callee: string; line: number; in_loop: boolean; const_len: boolean | null;
+  size_arg_has_nonconst_mul: boolean; realloc_self_assign: boolean;
+  callback_args?: { fn: string; fn_param_type: TypeRef; ctx_arg_type: TypeRef }[];
+};
+type CastFact = { expr_kind: "ImplicitCastExpr" | "CStyleCastExpr" | "Other"; cast_kind: string; from: TypeRef; to: TypeRef; line: number; from_is_zero_literal: boolean };
+type InitFact = { kind: "InitListExpr" | "ImplicitValueInitExpr"; type: TypeRef; line: number };
+type BodyFact = {
+  fn: string; file: string;
+  node_kinds: { kind: string; line: number }[];
+  casts: CastFact[];
+  member_accesses: { field: string; record_id: string; record_name: string | null; base_type: TypeRef; line: number }[];
+  inits: InitFact[];
+  local_vars: { name: string; storage: "auto" | "static" | "extern"; type: TypeRef; has_init: boolean; line: number }[];
+  null_macro_uses: { line: number; file: string }[];
+};
+type RecordFact = {
+  id: string; name: string | null; typedef_names?: string[]; tag: "struct" | "union"; is_anonymous: boolean;
+  decl_file: string; decl_line?: number; enclosing_fn?: string | null; size_bytes: number; align_bytes: number; padding_bytes: number;
+  fields: { id: string; name: string; type: TypeRef; array_len?: string | null; is_private: boolean; line: number }[];
+};
+type FnFact = {
+  name: string; key: string; linkage: "external" | "internal"; defined: boolean; file: string;
+  annotations: string[]; return_type: TypeRef;
+  params: { name: string; type: TypeRef; array_len?: string | null }[];
+  calls: CallSite[]; fn_refs: string[];
+  indirect_calls: number; atomics: number; trap_sites: number; variable_copies: number; inline_asm: number; dyn_stack_allocs: number;
+  complexity: number; body_range: { file: string; start_line: number; start_col: number; end_line: number } | null;
+};
+type GlobalFact = { name: string; file: string; line: number; linkage: "external" | "internal"; type: TypeRef; has_init: boolean; fn_refs: string[]; casts: CastFact[]; inits: InitFact[] };
+type MacroFact = { name: string; file: string; line: number; is_function_like: boolean; params: string[]; variadic: boolean; body: string };
+type FactsDoc = {
+  schema: "carat.facts/1"; module: string; file: string; header?: string | null; habit_hash: string;
+  toolchain: { clang_version: string; llvm_version: string; std: string; flags: string[] };
+  functions: FnFact[];
+  declarations: { name: string; file: string; line: number; linkage: "external" | "internal"; return_type: TypeRef; params: TypeRef[] }[];
+  bodies: BodyFact[];
+  records: RecordFact[];
+  globals: GlobalFact[];
+  datum: { header: string | null; hash: string | null; items: { key: string; hash: string; canonical: string }[] };
+  macros: MacroFact[];
+  preprocessor: {
+    include_guard: boolean; header_conditionals: number;
+    includes: { file: string; line: number; target: string; is_angled: boolean }[];
+    feature_test_macros: { name: string; file: string; line: number }[];
+  };
+  claims: {
+    laws: { name: string; status: string; params: TypeRef[] }[];
+    invariants: string[];
+    generators: { name: string; params: TypeRef[] }[];
+    totals: string[];
+    evidence_floor: string | null;
+  };
+  diagnostics: { severity: "error" | "warning" | "note"; message: string; file: string; line: number; flag?: string | null }[];
+};
+
 // ---------------------------------------------------------------- foreign datums
-// The "types file" for libc: what each foreign function costs and what
-// authority it needs. Anything not listed is CARAT-FFI-001.
 const LIBC: Record<string, { alloc?: number; sync?: number; dispatch?: number; tier?: Tier; sink?: string; trap?: boolean; raw_thread?: boolean; banned?: string }> = {
   gets: { banned: "a bounded read through a capability" }, strcpy: { banned: "memcpy with a known length, or str8" },
   __strcpy_chk: { banned: "memcpy with a known length, or str8" }, strcat: { banned: "bytebuf_append" },
@@ -81,121 +144,97 @@ const LIBC: Record<string, { alloc?: number; sync?: number; dispatch?: number; t
   arc4random: { sink: "entropy" },
 };
 
-// ---------------------------------------------------------------- IR model
+// ---------------------------------------------------------------- extractor invocation & cache
+function factsPathFor(file: string) {
+  return `build/facts/${file.replace(/[/.]/g, "_")}.facts.json`;
+}
+
+function mtimeMs(p: string): number {
+  try { return statSync(p).mtimeMs; } catch { return 0; }
+}
+
+function factsFresh(file: string, outPath: string): FactsDoc | undefined {
+  if (process.env.CARAT_NO_FACTS_CACHE === "1" || !existsSync(outPath)) return undefined;
+  const outM = mtimeMs(outPath);
+  const dylibM = mtimeMs(EXTRACTOR_DYLIB);
+  if (!outM || !dylibM || outM < dylibM || outM < mtimeMs(file)) return undefined;
+  try {
+    const doc = JSON.parse(readFileSync(outPath, "utf8")) as FactsDoc;
+    if (doc.schema !== "carat.facts/1") return undefined;
+    if (doc.header && outM < mtimeMs(doc.header)) return undefined;
+    for (const inc of doc.preprocessor.includes) {
+      for (const d of ["include", "examples", dirname(file)]) {
+        const p = join(d, inc.target);
+        if (existsSync(p) && outM < mtimeMs(p)) return undefined;
+      }
+    }
+    return doc;
+  } catch {
+    return undefined;
+  }
+}
+
+async function extractOne(file: string, isHeader = false): Promise<FactsDoc> {
+  const out = factsPathFor(file);
+  if (!isHeader) {
+    const cached = factsFresh(file, out);
+    if (cached) return cached;
+  }
+  mkdirSync("build/facts", { recursive: true });
+  const cmd = isHeader
+    ? [ANALYSIS_CC, STD, ...INC, "-x", "c", "-O0", "-fsyntax-only", "-fplugin=" + EXTRACTOR_DYLIB, "-Xclang", "-add-plugin", "-Xclang", "carat-facts", file]
+    : [ANALYSIS_CC, STD, ...INC, "-O0", ...GUARDS, ...WARN_NO_WERROR, "-fplugin=" + EXTRACTOR_DYLIB, "-fpass-plugin=" + EXTRACTOR_DYLIB, "-S", "-emit-llvm", "-o", "/dev/null", file];
+  const r = await runAsync(cmd, { allowFail: true, env: { CARAT_FACTS_OUT: out } });
+  if (!existsSync(out)) throw new Error(`extractor did not emit ${out} for ${file}:\n${r.err}`);
+  return JSON.parse(readFileSync(out, "utf8")) as FactsDoc;
+}
+
+async function loadFacts(files: string[]): Promise<FactsDoc[]> {
+  return Promise.all(files.map((f) => extractOne(f, f.endsWith(".h"))));
+}
+
+// ---------------------------------------------------------------- IR/program model (from facts)
 type Site = { kind: string; fn: string; detail: string };
 type Fn = {
   key: string; name: string; module: string; file: string; internal: boolean;
   ann: string[]; calls: string[]; refs: string[]; indirect: number; atomics: number; guards: number;
   bulk: number; asm: number; dynStack: number;
 };
-type Module = { name: string; file: string; header?: string; fns: Fn[] };
+type Module = { name: string; file: string; header?: string; facts: FactsDoc; fns: Fn[] };
 
-function moduleName(file: string) {
-  return basename(file).replace(/\.(c|h)$/, "").replace(/_laws$/, "");
+const moduleName = (file: string) => basename(file).replace(/\.(c|h)$/, "").replace(/_laws$/, "");
+
+function factsToModule(doc: FactsDoc): Module {
+  const fns: Fn[] = doc.functions
+    .filter((f) => f.defined)
+    .sort((a, b) => (a.body_range?.start_line ?? 1e9) - (b.body_range?.start_line ?? 1e9))
+    .map((f) => ({
+      key: f.key,
+      name: f.name,
+      module: doc.module,
+      file: doc.file,
+      internal: f.linkage === "internal",
+      ann: f.annotations,
+      calls: f.calls.map((c) => c.callee),
+      refs: f.fn_refs,
+      indirect: f.indirect_calls,
+      atomics: f.atomics,
+      guards: f.trap_sites,
+      bulk: f.variable_copies,
+      asm: f.inline_asm,
+      dynStack: f.dyn_stack_allocs,
+    }));
+  return { name: doc.module, file: doc.file, header: doc.header ?? undefined, facts: doc, fns };
 }
 
-function headerFor(file: string): string | undefined {
-  const stem = basename(file).replace(/\.c$/, ".h");
-  for (const d of ["include", "examples", dirname(file)]) {
-    const h = join(d, stem);
-    if (existsSync(h)) return h;
-  }
-  return undefined;
-}
-
-function emitIR(file: string) {
-  return run(["clang", STD, ...INC, "-O0", ...GUARDS, "-S", "-emit-llvm", "-o", "-", file]).out;
-}
-
-function parseIR(file: string, ir: string): Module {
-  const mod = moduleName(file);
-  const strs = new Map<string, string>();
-  for (const m of ir.matchAll(/^(@\.str[\w.]*) = .*?c"(.*?)\\00"/gm)) strs.set(m[1]!, m[2]!);
-  const ann = new Map<string, string[]>();
-  const g = ir.match(/^@llvm\.global\.annotations = .*$/m)?.[0] ?? "";
-  for (const m of g.matchAll(/ptr @([\w.$]+), ptr (@\.str[\w.]*), ptr @\.str[\w.]*, i32 \d+/g)) {
-    const list = ann.get(m[1]!) ?? [];
-    list.push(strs.get(m[2]!) ?? "");
-    ann.set(m[1]!, list);
-  }
-  // Global initializers (e.g. static function-pointer tables) can hide callbacks/callees.
-  const globalRaw = new Map<string, Set<string>>();
-  for (const m of ir.matchAll(/^@([\w.$]+)\s*=\s*(.*)$/gm)) {
-    const gn = m[1]!, rhs = m[2]!;
-    if (gn.startsWith(".str") || gn.startsWith("llvm.")) continue;
-    const refs = new Set<string>();
-    for (const r of rhs.matchAll(/@([\w.$]+)/g)) if (!r[1]!.startsWith(".str") && !r[1]!.startsWith("llvm.")) refs.add(r[1]!);
-    if (refs.size) globalRaw.set(gn, refs);
-  }
-  const expandGlobal = (gn: string, seen = new Set<string>()): string[] => {
-    if (seen.has(gn)) return [];
-    seen.add(gn);
-    const out: string[] = [];
-    for (const t of globalRaw.get(gn) ?? []) {
-      if (globalRaw.has(t)) out.push(...expandGlobal(t, seen));
-      else out.push(t);
-    }
-    return out;
-  };
-  const fns: Fn[] = [];
-  const lines = ir.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const d = lines[i]!.match(/^define\s+(.*?)@([\w.$]+)\(/);
-    if (!d) continue;
-    const internal = /\b(internal|private)\b/.test(d[1]!);
-    const name = d[2]!;
-    const refSet = new Set<string>();
-    const f: Fn = {
-      key: internal ? `${mod}::${name}` : name, name, module: mod, file, internal,
-      ann: ann.get(name) ?? [], calls: [], refs: [], indirect: 0, atomics: 0, guards: 0, bulk: 0, asm: 0, dynStack: 0,
-    };
-    for (i++; i < lines.length && lines[i] !== "}"; i++) {
-      const l = lines[i]!;
-      const c = l.match(/\b(?:call|invoke)\b[^(]*?([@%][\w.$"-]+)\(/);
-      // Scan arguments of call/invoke (never the callee itself, which caused double-counting
-      // on pointer-returning functions) and all operands of non-call instructions.
-      const scanText = c ? l.slice(c.index! + c[0].length) : l;
-      for (const r of scanText.matchAll(/@([\w.$]+)/g)) {
-        const sym = r[1]!;
-        if (sym.startsWith(".str") || sym.startsWith("llvm.")) continue;
-        if (globalRaw.has(sym)) for (const t of expandGlobal(sym)) refSet.add(t);
-        else refSet.add(sym);
-      }
-      if (/=\s*alloca\b[^,]*,\s*i\d+\s+%/.test(l)) f.dynStack++;
-      if (/\b(atomicrmw|cmpxchg)\b|\bload atomic\b|\bstore atomic\b|^\s*fence\b/.test(l)) f.atomics++;
-      if (/\bcall\b.*\basm\b/.test(l)) { f.asm++; continue; }
-      if (!c) continue;
-      const callee = c[1]!;
-      if (callee.startsWith("%")) { f.indirect++; continue; }
-      const cn = callee.slice(1);
-      if (cn === "llvm.ubsantrap" || cn === "llvm.trap") { f.guards++; continue; }
-      if (/^llvm\.(memcpy|memmove)/.test(cn)) {
-        if (!/i(?:32|64)\s+\d+,\s*i1\s+(?:false|true)\)/.test(l)) f.bulk++;
-        continue;
-      }
-      if (cn === "memcpy" || cn === "memmove" || cn === "__memcpy_chk" || cn === "__memmove_chk") {
-        const argList = l.slice(c.index! + c[0].length).split(")")[0] ?? "";
-        const lenArg = argList.split(",")[2] ?? "";
-        if (!/^\s*i(?:32|64)\s+(?:noundef\s+)?\d+\s*$/.test(lenArg)) f.bulk++;
-      }
-      if (cn.startsWith("llvm.")) continue;
-      f.calls.push(cn);
-    }
-    f.refs = [...refSet];
-    fns.push(f);
-  }
-  return { name: mod, file, header: headerFor(file), fns };
-}
-
-// ---------------------------------------------------------------- annotations
 function annValue(f: Fn, prefix: string): string | undefined {
   const a = f.ann.find((s) => s.startsWith(prefix));
   return a === undefined ? undefined : a.slice(prefix.length);
 }
 const has = (f: Fn, a: string) => f.ann.includes(a);
-const hasBoundaryAnn = (f: Fn) =>
-  f.ann.some((a) => a.startsWith("carat:lib:") || a.startsWith("carat:capability:"));
+const hasBoundaryAnn = (f: Fn) => f.ann.some((a) => a.startsWith("carat:lib:") || a.startsWith("carat:capability:"));
 const boundary = (f: Fn) => !f.internal && hasBoundaryAnn(f);
+
 function declaredCost(f: Fn): Partial<Record<CostKind, number>> {
   const spec = annValue(f, "carat:cost:");
   const out: Partial<Record<CostKind, number>> = {};
@@ -211,7 +250,6 @@ function declaredUses(f: Fn): Set<string> {
   return new Set((spec ?? "").split(",").map((s) => s.trim()).filter(Boolean));
 }
 
-// ---------------------------------------------------------------- measurement
 type Measure = {
   cost: Record<CostKind, number>; uses: Set<string>; tier: Tier; bounded: boolean;
   sinks: Site[]; grants: Site[]; raw: Site[]; foreign: Site[]; derivation: Site[]; notes: string[]; banned: Site[];
@@ -235,13 +273,11 @@ class Program {
       notes: [], banned: [],
     };
   }
-  // What a caller may assume about f: its datum, never its habit.
   datumOf(f: Fn): Measure {
     const m = this.fresh();
     const dc = declaredCost(f);
     const isCap = f.ann.some((a) => a.startsWith("carat:capability:"));
     for (const k of COST_KINDS) m.cost[k] = dc[k] ?? (isCap || k === "rc" ? 0 : INF);
-    // A total function's guards are proven unreachable (graded by prove).
     if (has(f, "carat:total") && dc.guard === undefined) m.cost.guard = 0;
     const cap = annValue(f, "carat:capability:");
     if (cap === "grant") m.grants.push({ kind: "grant", fn: f.name, detail: "grant" });
@@ -297,6 +333,7 @@ class Program {
         }
         continue;
       }
+      if (c.startsWith("__builtin_") && !LIBC[c]) continue;
       const lib = LIBC[c];
       if (!lib) { m.foreign.push(site("foreign", `${c} has no datum (no entry in the libc types table)`)); for (const k of COST_KINDS) if (k !== "rc") m.cost[k] = INF; continue; }
       if (lib.alloc) { m.cost.alloc += lib.alloc; m.derivation.push(site("alloc", `${c}() in ${f.name}`)); }
@@ -306,7 +343,7 @@ class Program {
       if (lib.sink) m.sinks.push(site(lib.sink, `${c}() in ${f.name}`));
       if (lib.trap) { m.cost.guard += 1; m.derivation.push(site("guard", `${c}() in ${f.name}`)); }
       if (lib.raw_thread) m.raw.push(site("thread", `${c}() in ${f.name}`));
-      if (lib.banned) m.banned.push(site("banned", `${c}() in ${f.name}; use ${lib.banned}`));
+      if (lib.banned && !(c === "__builtin_alloca" && f.dynStack > 0)) m.banned.push(site("banned", `${c}() in ${f.name}; use ${lib.banned}`));
     }
     if (stack.length === 0) this.memo.set(f.key, m);
     return m;
@@ -327,13 +364,11 @@ function checkFn(p: Program, f: Fn) {
   const m = p.measure(f);
   const isMain = f.name === "main";
   const pub = !f.internal;
-  // naming: public names carry the module prefix
   if (pub && !isMain) {
     const prefix = f.module.startsWith("carat_") ? "carat_" : `${f.module}_`;
     if (!f.name.startsWith(prefix))
       err({ code: "CARAT-NAME-001", module: f.module, fn: f.name, message: `public function '${f.name}' does not start with '${prefix}'`, patch: `rename to ${prefix}${f.name} or make it static` });
   }
-  // cost ceilings
   const dc = declaredCost(f);
   for (const [k, v] of Object.entries(dc) as [CostKind, number][]) {
     const got = m.cost[k];
@@ -344,7 +379,6 @@ function checkFn(p: Program, f: Fn) {
       note({ code: "CARAT-SLACK-001", module: f.module, fn: f.name, message: `cost ceiling ${k}=${v}, measured ${got}`, patch: `tighten to ${k}=${got}` });
     }
   }
-  // authority
   for (const s of m.sinks)
     err({ code: "CARAT-AUTH-001", module: f.module, fn: f.name, message: `ambient authority: ${s.detail} reaches the OS (${s.kind}) outside a capability`, patch: `take a carat_cap_${s.kind} parameter and call its capability function` });
   if (!isMain) for (const g of m.grants)
@@ -357,7 +391,6 @@ function checkFn(p: Program, f: Fn) {
     const slack = [...ceiling].filter((u) => !m.uses.has(u));
     if (slack.length) note({ code: "CARAT-SLACK-002", module: f.module, fn: f.name, message: `declared uses [${slack.join(", ")}] but never reaches them`, patch: `CARAT_USES("${[...ceiling].filter((u) => m.uses.has(u)).join(",")}")` });
   }
-  // concurrency
   for (const r of m.raw)
     err({ code: "CARAT-CONC-002", module: f.module, fn: f.name, message: `unstructured concurrency: ${r.detail}; a thread with no owner and no end`, patch: `use carat_scope_spawn inside a carat_scope` });
   if (pub && !isMain) {
@@ -379,24 +412,16 @@ function checkFn(p: Program, f: Fn) {
 }
 
 // ---------------------------------------------------------------- the subset (allowlist)
-// Statement, expression and declaration kinds a habit's function body may
-// contain. Left out on purpose: inline asm, computed goto (&&label, goto *p),
-// statement expressions, _Generic, __builtin_bit_cast, va_arg, blocks,
-// vector extensions, GNU ?: and imaginary literals.
 const ALLOW_KINDS = new Set([
-  // statements
   "CompoundStmt", "DeclStmt", "IfStmt", "ForStmt", "WhileStmt", "DoStmt", "SwitchStmt", "CaseStmt",
   "DefaultStmt", "BreakStmt", "ContinueStmt", "ReturnStmt", "GotoStmt", "LabelStmt", "NullStmt", "AttributedStmt",
-  // declarations inside a body
   "VarDecl", "ParmVarDecl", "FunctionDecl", "RecordDecl", "FieldDecl", "EnumDecl", "EnumConstantDecl",
   "TypedefDecl", "StaticAssertDecl", "IndirectFieldDecl",
-  // expressions
   "DeclRefExpr", "IntegerLiteral", "CharacterLiteral", "FloatingLiteral", "StringLiteral", "CXXBoolLiteralExpr",
   "CXXNullPtrLiteralExpr", "ParenExpr", "UnaryOperator", "BinaryOperator", "CompoundAssignOperator",
   "ConditionalOperator", "CallExpr", "MemberExpr", "ArraySubscriptExpr", "ImplicitCastExpr", "CStyleCastExpr",
-  "CompoundLiteralExpr", "InitListExpr", "ImplicitValueInitExpr", "UnaryExprOrTypeTraitExpr", "OffsetOfExpr",
+  "CompoundLiteralExpr", "InitListExpr", "DesignatedInitExpr", "ImplicitValueInitExpr", "UnaryExprOrTypeTraitExpr", "OffsetOfExpr",
   "ConstantExpr", "ExprWithCleanups", "MaterializeTemporaryExpr", "PredefinedExpr", "AtomicExpr", "RecoveryExpr",
-  // attributes clang attaches to nodes in a body
   "AnnotateAttr", "WarnUnusedResultAttr", "FallThroughAttr", "UnusedAttr", "MaybeUnusedAttr", "AlignedAttr",
 ]);
 const CAST_IMPLICIT = new Set([
@@ -410,72 +435,38 @@ const CAST_EXPLICIT = new Set([
 ]);
 const VOIDP = /^(const\s+)?(volatile\s+)?void\s*\*\s*(const\s*|restrict\s*|volatile\s*)*$/;
 const BYTEP = /^(const\s+)?(void|char|unsigned char|signed char|uint8_t|int8_t)\s*\*\s*(const\s*|restrict\s*|volatile\s*)*$/;
-function castAllowed(n: any): boolean {
-  const k: string = n.castKind;
-  const to: string = (n.type?.qualType ?? "").trim(), from: string = (n.inner?.[0]?.type?.qualType ?? "").trim();
-  if (k === "BitCast") {
-    // C converts void* <-> T* silently; anything else pointer-to-pointer must
-    // be a byte view (memcpy, hashing), never a reinterpretation of a struct.
-    if (n.kind === "ImplicitCastExpr") return VOIDP.test(to) || VOIDP.test(from);
+function castAllowed(c: CastFact): boolean {
+  const to = c.to.written.trim(), from = c.from.written.trim();
+  if (c.cast_kind === "BitCast") {
+    if (c.expr_kind === "ImplicitCastExpr") return VOIDP.test(to) || VOIDP.test(from);
     return BYTEP.test(to) || VOIDP.test(from);
   }
-  return n.kind === "ImplicitCastExpr" ? CAST_IMPLICIT.has(k) : CAST_EXPLICIT.has(k);
+  return c.expr_kind === "ImplicitCastExpr" ? CAST_IMPLICIT.has(c.cast_kind) : CAST_EXPLICIT.has(c.cast_kind);
 }
 
-// ---------------------------------------------------------------- AST rules
-function astRules(p: Program, file: string) {
-  const mod = moduleName(file);
-  const j = JSON.parse(run(["clang", STD, ...INC, "-fsyntax-only", "-Xclang", "-ast-dump=json", file]).out);
-  let lastFile = file;
-  const touch = (loc: any) => {
-    if (!loc || typeof loc !== "object") return;
-    for (const k of ["spellingLoc", "expansionLoc"]) touch(loc[k]);
-    if (typeof loc.file === "string") lastFile = loc.file;
-  };
-  const projectFile = (f: string) => !f.startsWith("/");
+// ---------------------------------------------------------------- facts-based rules
+function checkFacts(p: Program, doc: FactsDoc) {
+  const mod = doc.module;
+  const projectFile = (f: string) => !!f && !f.startsWith("/");
   const isRuntimeFile = (f: string) => f.startsWith("include/") || f.startsWith("src/");
   const ownerOf = (t: string) => (t.startsWith("carat_") ? "carat" : t.split("_")[0]!);
   const moduleOwner = (m: string, f: string) => (isRuntimeFile(f) ? "carat" : m);
-  // Pass 1: resolve records, typedefs, field ownership, and transitive private containment.
+
+  // Strict compilation diagnostics (CARAT-CC-001)
+  for (const d of doc.diagnostics) {
+    if (d.severity === "error" || d.severity === "warning") {
+      const flag = d.flag ? ` [${d.flag}]` : "";
+      err({ code: "CARAT-CC-001", module: mod, message: `${d.file}:${d.line}: ${d.severity}: ${d.message}${flag}` });
+    }
+  }
+
+  // Transitive private type graph from facts.records
   type PrivOrigin = { owner: string; origin: string };
-  type RecInfo = { id: string; name?: string; anonKey?: string; fields: { id: string; name: string; qt: string; dqt: string }[]; directPriv: boolean };
-  const recs = new Map<string, RecInfo>();
-  const typedefs: { name: string; recId?: string; qt: string; dqt: string }[] = [];
-  const findRecordId = (n: any): string | undefined => {
-    if (!n || typeof n !== "object") return undefined;
-    for (const k of ["ownedTagDecl", "decl"]) if (n[k]?.kind === "RecordDecl") return n[k].id;
-    for (const ch of n.inner ?? []) { const r = findRecordId(ch); if (r) return r; }
-    return undefined;
-  };
-  let scanFile = file, scanLine = 0;
-  const scanTouch = (loc: any) => {
-    if (!loc || typeof loc !== "object") return;
-    for (const k of ["spellingLoc", "expansionLoc"]) scanTouch(loc[k]);
-    if (typeof loc.file === "string") scanFile = loc.file;
-    if (typeof loc.line === "number") scanLine = loc.line;
-  };
-  const collect = (n: any) => {
-    if (!n || typeof n !== "object") return;
-    scanTouch(n.loc); scanTouch(n.range?.begin);
-    if (n.kind === "RecordDecl" && n.inner) {
-      const fields = (n.inner as any[]).filter((f) => f.kind === "FieldDecl").map((f) => ({
-        id: String(f.id ?? ""), name: String(f.name ?? ""), qt: String(f.type?.qualType ?? ""), dqt: String(f.type?.desugaredQualType ?? ""),
-      }));
-      const anonKey = !n.name && typeof n.loc?.col === "number" ? `at ${scanFile}:${scanLine}:${n.loc.col}` : undefined;
-      recs.set(n.id, { id: n.id, name: n.name || undefined, anonKey, fields, directPriv: projectFile(scanFile) && fields.some((f) => f.name.startsWith("_")) });
-    }
-    if (n.kind === "TypedefDecl" && typeof n.name === "string") {
-      const recId = findRecordId(n);
-      if (recId && recs.has(recId) && !recs.get(recId)!.name) recs.get(recId)!.name = n.name;
-      typedefs.push({ name: n.name, recId, qt: String(n.type?.qualType ?? ""), dqt: String(n.type?.desugaredQualType ?? "") });
-    }
-    for (const ch of n.inner ?? []) collect(ch);
-  };
-  collect(j);
-  const fieldOwner = new Map<string, { typeName: string; owner: string }>();
   const directPrivate = new Map<string, PrivOrigin>();
   const containsPrivate = new Map<string, PrivOrigin[]>();
-  const anonPrivate = new Map<string, PrivOrigin[]>();
+  const recById = new Map<string, RecordFact>();
+  const fieldOwner = new Map<string, { typeName: string; owner: string }>();
+
   const addPriv = (mp: Map<string, PrivOrigin[]>, k: string, items: PrivOrigin[]): boolean => {
     const cur = mp.get(k) ?? [];
     let changed = false;
@@ -483,53 +474,50 @@ function astRules(p: Program, file: string) {
     if (cur.length) mp.set(k, cur);
     return changed;
   };
-  const wordsOf = (qt: string) => qt.replace(/[^\w]+/g, " ").split(" ").filter(Boolean);
-  for (const r of recs.values()) {
-    if (r.name) {
-      const own = ownerOf(r.name);
-      for (const f of r.fields) if (f.id) fieldOwner.set(f.id, { typeName: r.name, owner: own });
-      if (r.directPriv) {
-        directPrivate.set(r.name, { owner: own, origin: r.name });
-        addPriv(containsPrivate, r.name, [{ owner: own, origin: r.name }]);
+  const wordsOf = (s: string) => s.replace(/[^\w]+/g, " ").split(" ").filter(Boolean);
+
+  for (const r of doc.records) {
+    recById.set(r.id, r);
+    const names = [r.name, ...(r.typedef_names ?? [])].filter((x): x is string => !!x);
+    const declOwner = r.decl_file ? moduleOwner(moduleName(r.decl_file), r.decl_file) : "";
+    const primary = names.find((n) => ownerOf(n) === declOwner) ?? names[0];
+    if (primary) {
+      const own = ownerOf(primary);
+      fieldOwner.set(r.id, { typeName: primary, owner: own });
+      if (projectFile(r.decl_file) && r.fields.some((f) => f.is_private)) {
+        for (const nm of names) {
+          directPrivate.set(nm, { owner: own, origin: primary });
+          addPriv(containsPrivate, nm, [{ owner: own, origin: primary }]);
+        }
+        addPriv(containsPrivate, r.id, [{ owner: own, origin: primary }]);
       }
     }
   }
-  // Fixed-point propagation across typedef aliases and enclosing structs/unions.
   let dirty = true;
   while (dirty) {
     dirty = false;
-    for (const td of typedefs) {
-      const src = td.recId ? recs.get(td.recId) : undefined;
-      if (src?.name && directPrivate.has(src.name) && !directPrivate.has(td.name)) {
-        directPrivate.set(td.name, directPrivate.get(src.name)!); dirty = true;
-      }
-      if (src?.name && containsPrivate.has(src.name))
-        if (addPriv(containsPrivate, td.name, containsPrivate.get(src.name)!)) dirty = true;
-      if (src?.anonKey && anonPrivate.has(src.anonKey))
-        if (addPriv(containsPrivate, td.name, anonPrivate.get(src.anonKey)!)) dirty = true;
-      for (const w of [...wordsOf(td.qt), ...wordsOf(td.dqt)]) {
-        if (directPrivate.has(w) && !directPrivate.has(td.name)) { directPrivate.set(td.name, directPrivate.get(w)!); dirty = true; }
-        if (containsPrivate.has(w) && addPriv(containsPrivate, td.name, containsPrivate.get(w)!)) dirty = true;
-      }
-    }
-    for (const r of recs.values()) {
+    for (const r of doc.records) {
       const found: PrivOrigin[] = [];
       for (const f of r.fields) {
-        for (const w of [...wordsOf(f.qt), ...wordsOf(f.dqt)]) if (containsPrivate.has(w)) found.push(...containsPrivate.get(w)!);
-        for (const [ak, ps] of anonPrivate) if (f.qt.includes(ak) || f.dqt.includes(ak)) found.push(...ps);
+        if (f.type.record_id && containsPrivate.has(f.type.record_id)) found.push(...containsPrivate.get(f.type.record_id)!);
+        for (const w of [...wordsOf(f.type.written), ...wordsOf(f.type.canonical)])
+          if (containsPrivate.has(w)) found.push(...containsPrivate.get(w)!);
       }
       if (found.length) {
-        if (r.name && addPriv(containsPrivate, r.name, found)) dirty = true;
-        if (r.anonKey && addPriv(anonPrivate, r.anonKey, found)) dirty = true;
+        if (addPriv(containsPrivate, r.id, found)) dirty = true;
+        for (const nm of [r.name, ...(r.typedef_names ?? [])].filter((x): x is string => !!x))
+          if (addPriv(containsPrivate, nm, found)) dirty = true;
       }
     }
   }
-  const foreignPrivate = (typeObj: any, here: string, hereFile: string, directOnly = false): PrivOrigin | undefined => {
-    const qt = typeof typeObj === "string" ? typeObj : String(typeObj?.qualType ?? "");
-    const dqt = typeof typeObj === "string" ? "" : String(typeObj?.desugaredQualType ?? "");
-    if (!qt && !dqt) return undefined;
+
+  const foreignPrivate = (t: TypeRef | undefined, here: string, hereFile: string, directOnly = false): PrivOrigin | undefined => {
+    if (!t) return undefined;
     const myOwner = moduleOwner(here, hereFile);
-    for (const w of [...wordsOf(qt), ...wordsOf(dqt)]) {
+    if (!directOnly && t.record_id && containsPrivate.has(t.record_id)) {
+      for (const p0 of containsPrivate.get(t.record_id)!) if (p0.owner !== myOwner) return p0;
+    }
+    for (const w of [...wordsOf(t.written), ...wordsOf(t.canonical)]) {
       if (directOnly) {
         const dp = directPrivate.get(w);
         if (dp && dp.owner !== myOwner) return dp;
@@ -537,301 +525,204 @@ function astRules(p: Program, file: string) {
         for (const p0 of containsPrivate.get(w) ?? []) if (p0.owner !== myOwner) return p0;
       }
     }
-    if (!directOnly) {
-      for (const [ak, ps] of anonPrivate)
-        if (qt.includes(ak) || dqt.includes(ak))
-          for (const p0 of ps) if (p0.owner !== myOwner) return p0;
-    }
     return undefined;
   };
-  const isPtr = (qt: string | undefined) => !!qt && (/\*\s*(const\s*|restrict\s*|volatile\s*)*$/.test(qt.trim()) || /\(\s*\*/.test(qt));
-  // ---- C-POIRE detectors (CC-04, CC-05, CC-08, CC-11, CC-23, CC-24, CC-30) ----
-  let loops = 0;
-  const strip = (x: any): any => { while (x && (x.kind === "ImplicitCastExpr" || x.kind === "ParenExpr")) x = x.inner?.[0]; return x; };
-  const key = (x: any): string => { x = strip(x); if (!x) return ""; return `${x.kind}:${x.name ?? x.referencedDecl?.name ?? x.opcode ?? x.value ?? ""}(${(x.inner ?? []).map(key).join(",")})`; };
-  const calleeName = (call: any): string | undefined => strip(call.inner?.[0])?.referencedDecl?.name;
-  const isConst = (x: any): boolean => {
-    x = strip(x);
-    if (!x) return false;
-    if (x.kind === "IntegerLiteral" || x.kind === "UnaryExprOrTypeTraitExpr") return true;
-    if (x.kind === "BinaryOperator" || x.kind === "CStyleCastExpr") return (x.inner ?? []).every(isConst);
-    return false;
-  };
-  const hasMul = (x: any): boolean => {
-    if (!x || typeof x !== "object" || x.kind === "UnaryExprOrTypeTraitExpr") return false;
-    if (x.kind === "BinaryOperator" && x.opcode === "*" && !(x.inner ?? []).every(isConst)) return true;
-    return (x.inner ?? []).some(hasMul);
-  };
+  const isPtr = (t: TypeRef) => !!t.is_pointer || /\*\s*(const\s*|restrict\s*|volatile\s*)*$/.test(t.written.trim()) || /\(\s*\*/.test(t.written);
+
+  // CARAT-LINK-002 (prototypes of another module's functions in .c or .h)
+  for (const d of doc.declarations) {
+    if (!projectFile(d.file) || isRuntimeFile(d.file) || d.linkage === "internal" || d.name === "main") continue;
+    if (ownerOf(d.name) !== moduleOwner(moduleName(d.file), d.file)) {
+      err({ code: "CARAT-LINK-002", module: mod, fn: d.name, message: `${d.file} declares its own prototype of ${d.name}; C links by name, so a different signature here forges the call`, patch: `include ${ownerOf(d.name)}'s datum instead` });
+    }
+    if (d.file.endsWith(".h") && /\blong\b/.test(d.return_type.written) && !/\blong long\b/.test(d.return_type.written))
+      note({ code: "CARAT-I-002", module: mod, fn: d.name, message: `'long' in the datum ${d.file}: 64 bits on LP64, 32 on Windows (LLP64)`, patch: `int64_t, uint64_t or size_t` });
+    for (const pt of d.params) {
+      if (d.file.endsWith(".h") && /\blong\b/.test(pt.written) && !/\blong long\b/.test(pt.written))
+        note({ code: "CARAT-I-002", module: mod, fn: d.name, message: `'long' in the datum ${d.file}: 64 bits on LP64, 32 on Windows (LLP64)`, patch: `int64_t, uint64_t or size_t` });
+    }
+  }
+
+  // Function bodies
   const BYTEISH = /^(void|char|unsigned char|signed char|uint8_t|int8_t)$/;
   const pointee = (qt: string) => qt.replace(/\s*\*\s*(const\s*)?$/, "").replace(/\b(const|volatile)\b/g, "").replace(/\s+/g, " ").trim();
-  const SIZE_ARG: Record<string, number> = { malloc: 1, realloc: 2, reallocf: 2, aligned_alloc: 2 };
-  const cpoire = (n: any, fnName: string | undefined, here: string, file: string) => {
-    if (n.kind === "BinaryOperator" && n.opcode === "=") {
-      let rhs = strip(n.inner?.[1]);
-      if (rhs?.kind === "CStyleCastExpr") rhs = strip(rhs.inner?.[0]);
-      const cn = rhs?.kind === "CallExpr" ? calleeName(rhs) : undefined;
-      if ((cn === "realloc" || cn === "reallocf") && key(rhs.inner?.[1]) === key(n.inner?.[0]))
-        err({ code: "CARAT-MEM-001", module: mod, fn: fnName, message: `p = realloc(p, n) in ${fnName}: when realloc fails it returns null and the block leaks`, patch: `void *tmp = realloc(p, n); if (!tmp) return error; p = tmp;` });
-    }
-    if (n.kind === "CallExpr") {
-      const cn = calleeName(n);
-      if (cn && SIZE_ARG[cn] !== undefined && hasMul(n.inner?.[SIZE_ARG[cn]!]))
-        err({ code: "CARAT-MEM-002", module: mod, fn: fnName, message: `${cn}() in ${fnName} computes its size with an unchecked multiplication`, patch: `size_t bytes; if (ckd_mul(&bytes, count, sizeof *p)) return error; then ${cn}(…bytes)` });
-      if ((cn === "strlen" || cn === "strcat") && loops > 0)
-        note({ code: "CARAT-O-001", module: mod, fn: fnName, message: `${cn}() inside a loop in ${fnName}: each pass rescans the string (quadratic)`, patch: `compute the length once, or carry a str8` });
-    }
-    if (n.kind === "CStyleCastExpr") {
-      const to = n.type?.qualType ?? "", from = n.inner?.[0]?.type?.qualType ?? "";
-      if (isPtr(to) && isPtr(from) && !/\(\*\)/.test(to + from)) {
-        const pt = pointee(to), pf = pointee(from);
-        if (pt !== pf && !BYTEISH.test(pt) && pf !== "void")
-          err({ code: "CARAT-ALIAS-001", module: mod, fn: fnName, message: `a cast in ${fnName} reads a ${pf} through a ${pt} pointer (strict-aliasing UB)`, patch: `memcpy into a ${pt} value instead` });
+  const fnMap = new Map(doc.functions.map((f) => [f.name, f]));
+
+  for (const b of doc.bodies) {
+    if (!projectFile(b.file) || b.file.startsWith("include/")) continue;
+    const here = moduleName(b.file);
+    const fobj = p.resolve({ module: mod } as Fn, b.fn);
+    const isBoundary = !!(fobj && boundary(fobj));
+    const fnFact = fnMap.get(b.fn);
+
+    // Subset node kinds
+    if (!isBoundary) {
+      for (const nk of b.node_kinds) {
+        if (nk.kind && !/Type$/.test(nk.kind) && !ALLOW_KINDS.has(nk.kind))
+          err({ code: "CARAT-ALLOW-001", module: mod, fn: b.fn, message: `${nk.kind} in ${b.fn} is outside the Carat subset`, patch: `rewrite it with allowed constructs, or move it into a CARAT_LIB function (a reviewed boundary)` });
       }
-      if (/^void \*$/.test(to.trim()) && strip(n.inner?.[0])?.kind === "IntegerLiteral" && strip(n.inner?.[0])?.value === "0")
-        note({ code: "CARAT-I-001", module: mod, fn: fnName, message: `NULL in ${fnName}: the C23 floor spells it nullptr`, patch: `nullptr` });
     }
-    if ((n.kind === "VarDecl" || n.kind === "FieldDecl") && /\bvolatile\b/.test(n.type?.qualType ?? "") && !/sig_atomic_t/.test(n.type?.qualType ?? ""))
-      err({ code: "CARAT-CONC-003", module: mod, fn: fnName ?? n.name, message: `'${n.name}' is volatile: volatile is neither atomic nor ordered, so it does not synchronize threads`, patch: `_Atomic, a carat_scope join, or a lock` });
-    if (/\.h$/.test(file) && !file.startsWith("include/") && (n.kind === "FieldDecl" || n.kind === "FunctionDecl")) {
-      const qt: string = n.type?.qualType ?? "";
-      if (/\blong\b/.test(qt) && !/\blong long\b/.test(qt))
-        note({ code: "CARAT-I-002", module: mod, fn: n.name, message: `'long' in the datum ${file}: 64 bits on LP64, 32 on Windows (LLP64)`, patch: `int64_t, uint64_t or size_t` });
+
+    // Casts: PRIV-003, PRIV-004, ALLOW-002, ALIAS-001, I-001
+    for (const c of b.casts) {
+      if (c.expr_kind !== "ImplicitCastExpr") {
+        const t = (isPtr(c.to) && foreignPrivate(c.to, here, b.file)) || (isPtr(c.from) && foreignPrivate(c.from, here, b.file));
+        if (t) err({ code: "CARAT-PRIV-003", module: mod, fn: b.fn, message: `a cast in ${b.fn} converts a pointer to ${t.origin}, forging or laundering it`, patch: `no casts through ${t.owner}'s private types` });
+      }
+      if (c.expr_kind === "ImplicitCastExpr" && VOIDP.test(c.to.written.trim())) {
+        const t = isPtr(c.from) && foreignPrivate(c.from, here, b.file);
+        if (t) err({ code: "CARAT-PRIV-004", module: mod, fn: b.fn, message: `a pointer to ${t.origin} is erased to void* in ${b.fn}`, patch: `pass it only to ${t.owner}'s functions` });
+      }
+      if (c.expr_kind === "ImplicitCastExpr" && VOIDP.test(c.from.written.trim())) {
+        const t = isPtr(c.to) && foreignPrivate(c.to, here, b.file);
+        if (t) err({ code: "CARAT-PRIV-004", module: mod, fn: b.fn, message: `a void* becomes a pointer to ${t.origin} in ${b.fn} (C converts it silently)`, patch: `obtain a ${t.origin} only from ${t.owner}` });
+      }
+      if (!isBoundary && !castAllowed(c)) {
+        err({ code: "CARAT-ALLOW-002", module: mod, fn: b.fn, message: `${c.expr_kind === "ImplicitCastExpr" ? "an implicit" : "a"} ${c.cast_kind} cast from '${c.from.written}' to '${c.to.written}' in ${b.fn} is outside the Carat subset`, patch: c.cast_kind === "PointerToIntegral" || c.cast_kind === "IntegralToPointer" ? `keep pointers as pointers; carry an index or a size_t offset instead` : `memcpy into a value of the target type, or convert through the owning module's API` });
+      }
+      if (c.expr_kind === "CStyleCastExpr") {
+        const to = c.to.written, from = c.from.written;
+        if (isPtr(c.to) && isPtr(c.from) && !/\(\*/.test(to + from)) {
+          const pt = pointee(to), pf = pointee(from);
+          if (pt !== pf && !BYTEISH.test(pt) && pf !== "void")
+            err({ code: "CARAT-ALIAS-001", module: mod, fn: b.fn, message: `a cast in ${b.fn} reads a ${pf} through a ${pt} pointer (strict-aliasing UB)`, patch: `memcpy into a ${pt} value instead` });
+        }
+        if (/^void \*$/.test(to.trim()) && c.from_is_zero_literal)
+          note({ code: "CARAT-I-001", module: mod, fn: b.fn, message: `NULL in ${b.fn}: the C23 floor spells it nullptr`, patch: `nullptr` });
+      }
     }
-  };
-  const walk = (n: any, fnName: string | undefined, fnFile: string | undefined) => {
-    if (!n || typeof n !== "object") return;
-    touch(n.loc); touch(n.range?.begin); touch(n.range?.end);
-    if (n.kind === "FunctionDecl" && n.inner?.some((c: any) => c.kind === "CompoundStmt")) {
-      fnName = n.name; fnFile = lastFile;
-    } else if (n.kind === "FunctionDecl" && !n.isImplicit && projectFile(lastFile) && !isRuntimeFile(lastFile) && n.storageClass !== "static"
-      && typeof n.name === "string" && n.name !== "main" && ownerOf(n.name) !== moduleOwner(moduleName(lastFile), lastFile)) {
-      err({ code: "CARAT-LINK-002", module: mod, fn: n.name, message: `${lastFile} declares its own prototype of ${n.name}; C links by name, so a different signature here forges the call`, patch: `include ${ownerOf(n.name)}'s datum instead` });
+    for (const _nu of b.null_macro_uses) {
+      note({ code: "CARAT-I-001", module: mod, fn: b.fn, message: `NULL in ${b.fn}: the C23 floor spells it nullptr`, patch: `nullptr` });
     }
-    const fileNow = fnFile ?? lastFile;
-    const inProject = projectFile(fileNow) && !fileNow.startsWith("include/");
-    const here = moduleName(fileNow);
-    const scopeName = fnName ?? "(file scope)";
-    if (n.kind === "MemberExpr" && typeof n.name === "string" && n.name.startsWith("_") && inProject) {
-      const fInfo = n.referencedMemberDecl ? fieldOwner.get(String(n.referencedMemberDecl)) : undefined;
-      const baseT: string = fInfo?.typeName ?? (n.inner?.[0]?.type?.qualType ?? "").replace(/\b(const|volatile|restrict|struct)\b|\*/g, "").trim();
-      const owner = fInfo?.owner ?? ownerOf(baseT);
-      const fobj = fnName ? p.resolve({ module: mod } as Fn, fnName) : undefined;
+
+    // Member accesses: PRIV-001, LABEL-001
+    for (const ma of b.member_accesses) {
+      const fi = fieldOwner.get(ma.record_id);
+      const baseT = fi?.typeName ?? ma.record_name ?? ma.base_type.written.replace(/\b(const|volatile|restrict|struct)\b|\*/g, "").trim();
+      const owner = fi?.owner ?? ownerOf(baseT);
       if (baseT === "carat_untrusted_bytes") {
-        if (!(fobj && has(fobj, "carat:parser")) && !fileNow.endsWith("carat.h"))
-          err({ code: "CARAT-LABEL-001", module: mod, fn: fnName, message: `'${n.name}' of an Untrusted value read in ${scopeName}, which is not a parser`, patch: `move the read into a CARAT_PARSER function and pass its result` });
-      } else if (owner && moduleOwner(here, fileNow) !== owner) {
-        err({ code: "CARAT-PRIV-001", module: mod, fn: fnName, message: `private field '${n.name}' of ${baseT} read in ${scopeName} (module ${here}); it belongs to ${owner}`, patch: `call ${owner}'s observer instead` });
+        if (!(fobj && has(fobj, "carat:parser")) && !b.file.endsWith("carat.h"))
+          err({ code: "CARAT-LABEL-001", module: mod, fn: b.fn, message: `'${ma.field}' of an Untrusted value read in ${b.fn}, which is not a parser`, patch: `move the read into a CARAT_PARSER function and pass its result` });
+      } else if (owner && moduleOwner(here, b.file) !== owner) {
+        err({ code: "CARAT-PRIV-001", module: mod, fn: b.fn, message: `private field '${ma.field}' of ${baseT} read in ${b.fn} (module ${here}); it belongs to ${owner}`, patch: `call ${owner}'s observer instead` });
       }
     }
-    if (inProject) {
-      // F1, F2: building another module's private value by initializer (incl. typedefs, file scope, implicit zero-init).
-      if (n.kind === "InitListExpr") {
-        const t = foreignPrivate(n.type, here, fileNow, true);
-        if (t && !isPtr(n.type?.qualType)) err({ code: "CARAT-PRIV-002", module: mod, fn: fnName, message: `a ${t.origin} is built by an initializer in ${scopeName}; only ${t.owner} may construct it`, patch: `obtain it from ${t.owner}'s constructor or grant` });
-      }
-      if (n.kind === "ImplicitValueInitExpr") {
-        const t = foreignPrivate(n.type, here, fileNow, false);
-        if (t && !isPtr(n.type?.qualType)) err({ code: "CARAT-PRIV-002", module: mod, fn: fnName, message: `a ${t.origin} is zero-initialized implicitly in ${scopeName}; only ${t.owner} may construct it`, patch: `obtain it from ${t.owner}'s constructor or grant` });
-      }
-      if (n.kind === "VarDecl" && (!fnName || n.storageClass === "static")) {
-        const t = foreignPrivate(n.type, here, fileNow, false);
-        if (t && !isPtr(n.type?.qualType)) err({ code: "CARAT-PRIV-002", module: mod, fn: fnName ?? n.name, message: `static/file-scope variable '${n.name}' constructs ${t.origin} without its constructor; only ${t.owner} may construct it`, patch: `obtain it from ${t.owner}'s constructor or grant at run time` });
-      }
-      // F4, F5: casts to or from a pointer to another module's private type (transitively through typedefs and wrappers).
-      if (/CastExpr$/.test(n.kind) && n.kind !== "ImplicitCastExpr") {
-        const to = n.type, from = n.inner?.[0]?.type;
-        const t = (isPtr(to?.qualType) && foreignPrivate(to, here, fileNow)) || (isPtr(from?.qualType) && foreignPrivate(from, here, fileNow));
-        if (t) err({ code: "CARAT-PRIV-003", module: mod, fn: fnName, message: `a cast in ${scopeName} converts a pointer to ${t.origin}, forging or laundering it`, patch: `no casts through ${t.owner}'s private types` });
-      }
-      // F3: erasing such a pointer to void* (memset, memcpy, a job pointer).
-      if (n.kind === "ImplicitCastExpr" && VOIDP.test((n.type?.qualType ?? "").trim())) {
-        const from = n.inner?.[0]?.type;
-        const t = isPtr(from?.qualType) && foreignPrivate(from, here, fileNow);
-        if (t) err({ code: "CARAT-PRIV-004", module: mod, fn: fnName, message: `a pointer to ${t.origin} is erased to void* in ${scopeName}`, patch: `pass it only to ${t.owner}'s functions` });
-      }
-      if (n.kind === "ImplicitCastExpr" && VOIDP.test((n.inner?.[0]?.type?.qualType ?? "").trim())) {
-        const t = isPtr(n.type?.qualType) && foreignPrivate(n.type, here, fileNow);
-        if (t) err({ code: "CARAT-PRIV-004", module: mod, fn: fnName, message: `a void* becomes a pointer to ${t.origin} in ${scopeName} (C converts it silently)`, patch: `obtain a ${t.origin} only from ${t.owner}` });
-      }
-    }
-    // The subset: inside a habit's function bodies (and casts in file-scope initializers),
-    // only node and cast kinds Carat models are allowed.
-    if (inProject) {
-      const fobj = fnName ? p.resolve({ module: mod } as Fn, fnName) : undefined;
-      if (!(fobj && boundary(fobj))) {
-        if (fnName && n.kind && !/Type$/.test(n.kind) && !ALLOW_KINDS.has(n.kind))
-          err({ code: "CARAT-ALLOW-001", module: mod, fn: fnName, message: `${n.kind} in ${fnName} is outside the Carat subset`, patch: `rewrite it with allowed constructs, or move it into a CARAT_LIB function (a reviewed boundary)` });
-        else if (n.castKind && !castAllowed(n)) {
-          const from = n.inner?.[0]?.type?.qualType ?? "?", to = n.type?.qualType ?? "?";
-          err({ code: "CARAT-ALLOW-002", module: mod, fn: fnName, message: `${n.kind === "ImplicitCastExpr" ? "an implicit" : "a"} ${n.castKind} cast from '${from}' to '${to}' in ${scopeName} is outside the Carat subset`, patch: n.castKind === "PointerToIntegral" || n.castKind === "IntegralToPointer" ? `keep pointers as pointers; carry an index or a size_t offset instead` : `memcpy into a value of the target type, or convert through the owning module's API` });
-        }
-      }
-    }
-    // F6: a union with a member of another module's private type (body or file scope, transitively).
-    if (n.kind === "RecordDecl" && n.tagUsed === "union" && inProject)
-      for (const f of n.inner ?? []) {
-        const t = f.kind === "FieldDecl" && foreignPrivate(f.type, here, fileNow);
-        if (t) err({ code: "CARAT-PRIV-005", module: mod, fn: fnName, message: `a union in ${scopeName} overlays ${t.origin}, which reads its private fields as another type`, patch: `no unions over ${t.owner}'s private types` });
-      }
-    if (projectFile(fileNow)) cpoire(n, fnName, here, fileNow);
-    const isLoop = /^(ForStmt|WhileStmt|DoStmt)$/.test(n.kind);
-    if (isLoop) loops++;
-    for (const c of n.inner ?? []) walk(c, fnName, fnFile);
-    if (isLoop) loops--;
-  };
-  walk(j, undefined, undefined);
-}
 
-// Text rules: what the preprocessor hides from the AST (CC-20, CC-21, CC-22, CC-27).
-function textRules(file: string) {
-  const mod = moduleName(file);
-  const files = [file, headerFor(file)].filter((f): f is string => !!f && !f.startsWith("include/"));
-  for (const f of files) {
-    const raw = readFileSync(f, "utf8");
-    const text = raw.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).replace(/\/\/[^\n]*/g, "");
-    const lines = text.replace(/\\\n/g, " ").split("\n");
-    if (f.endsWith(".h")) {
-      const directives = lines.map((l) => l.trim()).filter((l) => l.startsWith("#"));
-      const guard = directives[0]?.match(/^#ifndef\s+(\w+)/)?.[1];
-      const guarded = (guard && directives[1]?.match(new RegExp(`^#define\\s+${guard}\\b`))) || directives[0] === "#pragma once";
-      if (!guarded) err({ code: "CARAT-HDR-001", module: mod, message: `${f} has no include guard`, patch: `#ifndef ${mod.toUpperCase()}_H / #define ${mod.toUpperCase()}_H … #endif` });
-      const conds = directives.filter((d) => /^#\s*(if|ifdef|ifndef|elif)\b/.test(d)).length - (guard ? 1 : 0);
-      if (conds > 0) err({ code: "CARAT-HDR-003", module: mod, message: `${f} compiles conditionally (${conds} #if): a datum must mean one thing under every flag`, patch: `move the variation into the habit` });
-    } else {
-      const firstInclude = lines.findIndex((l) => /^\s*#\s*include\b/.test(l));
-      const ftm = lines.findIndex((l) => /^\s*#\s*define\s+_(POSIX_C_SOURCE|GNU_SOURCE|XOPEN_SOURCE|DEFAULT_SOURCE|DARWIN_C_SOURCE)\b/.test(l));
-      if (ftm >= 0 && firstInclude >= 0 && ftm > firstInclude)
-        err({ code: "CARAT-HDR-002", module: mod, message: `${f}:${ftm + 1} defines a feature-test macro after an #include, where it has no effect`, patch: `move it above the first #include` });
-    }
-    for (const l of lines) {
-      const m = l.match(/^\s*#\s*define\s+(\w+)\(([^)]*)\)\s*(.*)$/);
-      if (!m) continue;
-      const [, name, params, body] = [m[0], m[1]!, m[2]!, m[3]!.trim()];
-      // A datum macro is sugar over the datum: it may only expand to a call
-      // (optionally cast) or a compound literal. Control flow, statements,
-      // assignment and token pasting belong in the habit (CC-27).
-      const plain = body.replace(/\.\w+\s*=(?!=)/g, ""); // designators are not assignments
-      if (f.endsWith(".h")) {
-        const why = /;/.test(body) ? "a statement"
-          : /\b(if|else|for|while|do|switch|case|goto|return)\b/.test(body) ? "control flow"
-          : /##|(^|[^#])#(?!#)\s*\w/.test(body) ? "token pasting or stringizing"
-          : /(^|[^=!<>])=(?!=)|\+\+|--|[-+*/%&|^]=|<<=|>>=/.test(plain) ? "an assignment"
-          : !/\w\s*\(|\)\s*\{/.test(body) ? "neither a call nor a compound literal" : undefined;
-        if (why) err({ code: "CARAT-HDR-004", module: mod, fn: name, message: `datum macro ${name} expands to ${why}: a datum macro may only expand to a call or a compound literal`, patch: `make it a static inline function in the datum, or move it into the habit` });
+    // Inits & local vars: PRIV-002, CONC-003
+    for (const in_ of b.inits) {
+      const t = foreignPrivate(in_.type, here, b.file, in_.kind === "InitListExpr");
+      if (t && !isPtr(in_.type)) {
+        const msg = in_.kind === "ImplicitValueInitExpr"
+          ? `a ${t.origin} is zero-initialized implicitly in ${b.fn}; only ${t.owner} may construct it`
+          : `a ${t.origin} is built by an initializer in ${b.fn}; only ${t.owner} may construct it`;
+        err({ code: "CARAT-PRIV-002", module: mod, fn: b.fn, message: msg, patch: `obtain it from ${t.owner}'s constructor or grant` });
       }
-      if (/;/.test(body) && !/^do\s*\{[\s\S]*\}\s*while\s*\(\s*0\s*\)$/.test(body))
-        err({ code: "CARAT-MACRO-001", module: mod, fn: name, message: `statement macro ${name} is not wrapped in do { … } while (0): an unbraced if detaches its tail`, patch: `#define ${name}(${params}) do { ${body.replace(/;\s*$/, "")}; } while (0)  (or a static inline function)` });
-      else if (!/;/.test(body) && body && !(body.startsWith("(") && body.endsWith(")")))
-        err({ code: "CARAT-MACRO-001", module: mod, fn: name, message: `expression macro ${name} is not parenthesized as a whole: precedence leaks out`, patch: `#define ${name}(${params}) (${body})  (or a static inline function)` });
-      for (const prm of params.split(",").map((s) => s.trim()).filter((s) => s && s !== "...")) {
-        for (const occ of body.matchAll(new RegExp(`\\b${prm}\\b`, "g"))) {
-          const before = body.slice(0, occ.index).trimEnd(), after = body.slice(occ.index! + prm.length).trimStart();
-          const prev = before.at(-1) ?? "", next = after[0] ?? "";
-          if (prev === "#" || before.endsWith("##") || after.startsWith("##")) continue;
-          if ("(,".includes(prev) && "),".includes(next)) continue;
-          if (prev === "(" && next === "*") continue; /* a type in a cast: (T *) */
-          err({ code: "CARAT-MACRO-001", module: mod, fn: name, message: `parameter '${prm}' of macro ${name} is used without parentheses`, patch: `write (${prm})` });
-          break;
-        }
+    }
+    for (const lv of b.local_vars) {
+      if (lv.type.is_volatile && !/sig_atomic_t/.test(lv.type.written))
+        err({ code: "CARAT-CONC-003", module: mod, fn: b.fn, message: `'${lv.name}' is volatile: volatile is neither atomic nor ordered, so it does not synchronize threads`, patch: `_Atomic, a carat_scope join, or a lock` });
+      if (lv.storage === "static") {
+        const t = foreignPrivate(lv.type, here, b.file);
+        if (t && !isPtr(lv.type))
+          err({ code: "CARAT-PRIV-002", module: mod, fn: b.fn, message: `static/file-scope variable '${lv.name}' constructs ${t.origin} without its constructor; only ${t.owner} may construct it`, patch: `obtain it from ${t.owner}'s constructor or grant at run time` });
+      }
+    }
+
+    // Call-site C-POIRE checks: MEM-001, MEM-002, O-001
+    if (fnFact) {
+      for (const cs of fnFact.calls) {
+        if (cs.realloc_self_assign)
+          err({ code: "CARAT-MEM-001", module: mod, fn: b.fn, message: `p = realloc(p, n) in ${b.fn}: when realloc fails it returns null and the block leaks`, patch: `void *tmp = realloc(p, n); if (!tmp) return error; p = tmp;` });
+        if (cs.size_arg_has_nonconst_mul)
+          err({ code: "CARAT-MEM-002", module: mod, fn: b.fn, message: `${cs.callee}() in ${b.fn} computes its size with an unchecked multiplication`, patch: `size_t bytes; if (ckd_mul(&bytes, count, sizeof *p)) return error; then ${cs.callee}(…bytes)` });
+        if ((cs.callee === "strlen" || cs.callee === "strcat") && cs.in_loop)
+          note({ code: "CARAT-O-001", module: mod, fn: b.fn, message: `${cs.callee}() inside a loop in ${b.fn}: each pass rescans the string (quadratic)`, patch: `compute the length once, or carry a str8` });
       }
     }
   }
-}
 
-function compileStrict(file: string) {
-  const r = run(["clang", STD, ...INC, ...WARN, "-fsyntax-only", file], { allowFail: true });
-  if (r.code !== 0)
-    for (const line of r.err.split("\n").filter((l) => /error:/.test(l)))
-      err({ code: "CARAT-CC-001", module: moduleName(file), message: line.trim() });
-}
-
-// ---------------------------------------------------------------- datum: items, hash, lock
-function headerItems(header: string): Map<string, string> {
-  // clang's text AST dump keeps annotate strings (the JSON dump drops them), so
-  // ceilings and floors are part of each item's hash. Addresses, source
-  // locations, tree-drawing glyphs, and use markers are stripped in header
-  // positions only: layout and comments never count, while variable names like
-  // `used`/`referenced` and datum macros do.
-  const dump = run(["clang", STD, ...INC, "-x", "c", "-fsyntax-only", "-Xclang", "-ast-dump", "-fno-color-diagnostics", header]).out;
-  const pathRe = /([\w./-]+\.[ch]):\d+:\d+/g;
-  let cur = header;
-  const items = new Map<string, string[]>();
-  let anon = 0;
-  const stripOutsideQuotes = (s: string, fn: (seg: string) => string) =>
-    s.replace(/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|([^"']+)/g, (m, q, plain) => (q ? m : fn(plain)));
-  const canon = (l: string) => {
-    const pm = l.match(/^([|` ]*)-/);
-    const depth = pm ? pm[1]!.length : 0;
-    let s = pm ? l.slice(pm[0].length) : l;
-    // Strip leading AST node header: NodeKind 0xADDR <range> loc... [implicit] [referenced] [used]
-    s = s.replace(
-      /^(\w+)\s+0x[0-9a-f]+(?:\s+<[^>]*>)*(?:\s+(?:[\w./-]+\.[ch]:\d+:\d+|(?:line|col):\d+(?::\d+)?|<invalid sloc>))*(?:\s+(?:implicit|referenced|used)(?=\s+(?:(?:referenced|used)\s+)*\w+\s+'|\s*$|\s+'))*/,
-      "$1",
-    );
-    s = stripOutsideQuotes(s, (seg) =>
-      seg.replace(/\b0x[0-9a-f]+\b/g, "").replace(pathRe, "").replace(/\b(?:line|col):\d+(?::\d+)?/g, ""),
-    );
-    return `${depth}:${s.replace(/\s+/g, " ").trim()}`;
-  };
-  // Group top-level declarations with their children, then keep those that
-  // begin in the header, or (macro-made static asserts) mention it.
-  type Block = { head: string; file: string; lines: string[] };
-  const blocks: Block[] = [];
-  for (const line of dump.split("\n")) {
-    if (/^[|`]-/.test(line)) {
-      const begin = line.match(/<([^,>]+)/)?.[1] ?? "";
-      const bp = begin.match(/^([\w./-]+\.[ch]):/);
-      blocks.push({ head: line, file: bp ? bp[1]! : cur, lines: [] });
-    } else if (blocks.length && line.trim()) blocks[blocks.length - 1]!.lines.push(line);
-    for (const m of line.matchAll(pathRe)) cur = m[1]!;
-  }
-  for (const b of blocks) {
-    const mine = b.file === header || (/^[|`]-StaticAssertDecl/.test(b.head) && b.lines.some((l) => l.includes(header)));
-    if (!mine || /\bimplicit\b/.test(b.head)) continue;
-    const kind = b.head.match(/^[|`]-(\w+)/)![1]!;
-    const floor = b.lines.join(" ").match(/"(carat:floor:[^"]*)"/)?.[1];
-    let key: string;
-    if (kind === "StaticAssertDecl") {
-      key = floor ? (items.has("StaticAssertDecl:evidence_floor") ? `StaticAssertDecl:evidence_floor#${anon++}` : "StaticAssertDecl:evidence_floor")
-        : `StaticAssertDecl:#${anon++}`;
-    } else {
-      const name = b.head.match(/(?:col:\d+|:\d+:\d+)\s+(?:(?:used|referenced)\s+)*(\w+)\s'/)?.[1]
-        ?? b.head.match(/\bstruct\s+(\w+)\s+definition/)?.[1] ?? `#${anon++}`;
-      key = `${kind}:${name}`;
+  // Record-level C-POIRE checks (volatile fields, union overlays, LP64 long in datum)
+  for (const r of doc.records) {
+    if (!projectFile(r.decl_file) || r.decl_file.startsWith("include/")) continue;
+    const here = moduleName(r.decl_file);
+    for (const f of r.fields) {
+      if (f.type.is_volatile && !/sig_atomic_t/.test(f.type.written))
+        err({ code: "CARAT-CONC-003", module: mod, fn: f.name, message: `'${f.name}' is volatile: volatile is neither atomic nor ordered, so it does not synchronize threads`, patch: `_Atomic, a carat_scope join, or a lock` });
+      if (r.decl_file.endsWith(".h") && /\blong\b/.test(f.type.written) && !/\blong long\b/.test(f.type.written))
+        note({ code: "CARAT-I-002", module: mod, fn: f.name, message: `'long' in the datum ${r.decl_file}: 64 bits on LP64, 32 on Windows (LLP64)`, patch: `int64_t, uint64_t or size_t` });
+      if (r.tag === "union") {
+        const t = foreignPrivate(f.type, here, r.decl_file);
+        const scope = r.enclosing_fn ?? "(file scope)";
+        if (t) err({ code: "CARAT-PRIV-005", module: mod, fn: r.enclosing_fn ?? undefined, message: `a union in ${scope} overlays ${t.origin}, which reads its private fields as another type`, patch: `no unions over ${t.owner}'s private types` });
+      }
     }
-    items.set(key, [canon(b.head), ...b.lines.map(canon)]);
   }
-  // Hash datum macros too (the preprocessor hides them from the AST).
-  const raw = readFileSync(header, "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
-    .replace(/\/\/[^\n]*/g, "")
-    .replace(/\\\n/g, " ");
-  const lines = raw.split("\n").map((l) => l.trim());
-  const directives = lines.filter((l) => l.startsWith("#"));
-  const guard = directives[0]?.match(/^#\s*ifndef\s+(\w+)/)?.[1];
-  for (const d of directives) {
-    const dm = d.match(/^#\s*define\s+(\w+)(?:\(([^)]*)\))?(?:\s+(.*))?$/);
-    if (!dm) continue;
-    const [, mName, mParams, mBody] = [dm[0], dm[1]!, dm[2], (dm[3] ?? "").trim()];
-    if (guard && mName === guard && mParams === undefined && !mBody) continue;
-    const sig = mParams !== undefined ? `${mName}(${mParams.replace(/\s+/g, "")})` : mName;
-    items.set(`Macro:${mName}`, [`#define ${sig} ${mBody.replace(/\s+/g, " ").trim()}`]);
+
+  // File-scope globals (PRIV-002, ALLOW-002, CONC-003)
+  for (const g of doc.globals) {
+    if (!projectFile(g.file) || g.file.startsWith("include/")) continue;
+    const here = moduleName(g.file);
+    if (g.type.is_volatile && !/sig_atomic_t/.test(g.type.written))
+      err({ code: "CARAT-CONC-003", module: mod, fn: g.name, message: `'${g.name}' is volatile: volatile is neither atomic nor ordered, so it does not synchronize threads`, patch: `_Atomic, a carat_scope join, or a lock` });
+    const pt = foreignPrivate(g.type, here, g.file);
+    if (pt && !isPtr(g.type))
+      err({ code: "CARAT-PRIV-002", module: mod, fn: g.name, message: `static/file-scope variable '${g.name}' constructs ${pt.origin} without its constructor; only ${pt.owner} may construct it`, patch: `obtain it from ${pt.owner}'s constructor or grant at run time` });
+    for (const in_ of g.inits) {
+      const t = foreignPrivate(in_.type, here, g.file, in_.kind === "InitListExpr");
+      if (t && !isPtr(in_.type))
+        err({ code: "CARAT-PRIV-002", module: mod, message: `a ${t.origin} is built by an initializer in (file scope); only ${t.owner} may construct it`, patch: `obtain it from ${t.owner}'s constructor or grant` });
+    }
+    for (const c of g.casts) {
+      if (c.expr_kind !== "ImplicitCastExpr") {
+        const t = (isPtr(c.to) && foreignPrivate(c.to, here, g.file)) || (isPtr(c.from) && foreignPrivate(c.from, here, g.file));
+        if (t) err({ code: "CARAT-PRIV-003", module: mod, message: `a cast in (file scope) converts a pointer to ${t.origin}, forging or laundering it`, patch: `no casts through ${t.owner}'s private types` });
+      }
+      if (!castAllowed(c))
+        err({ code: "CARAT-ALLOW-002", module: mod, message: `${c.expr_kind === "ImplicitCastExpr" ? "an implicit" : "a"} ${c.cast_kind} cast from '${c.from.written}' to '${c.to.written}' in (file scope) is outside the Carat subset`, patch: `memcpy into a value of the target type, or convert through the owning module's API` });
+    }
   }
-  const out = new Map<string, string>();
-  for (const [k, v] of items) out.set(k, createHash("sha256").update(v.join("\n")).digest("hex").slice(0, 16));
-  return out;
-}
 
-// The habit's hash covers its preprocessed tokens: comments and layout never
-// make a proof stale; a changed token, macro or included header does.
-function habitHash(file: string) {
-  const pp = run(["clang", STD, ...INC, "-E", "-P", file]).out.replace(/\s+/g, " ").trim();
-  return createHash("sha256").update(pp).digest("hex").slice(0, 16);
-}
-
-function datumHash(header: string) {
-  const items = [...headerItems(header).entries()].sort();
-  return createHash("sha256").update(JSON.stringify(items)).digest("hex").slice(0, 16);
+  // Preprocessor & macro rules (CARAT-HDR-001..004, CARAT-MACRO-001)
+  const cIncludes = doc.preprocessor.includes.filter((x) => x.file === doc.file);
+  const firstIncLine = cIncludes.length ? Math.min(...cIncludes.map((x) => x.line)) : Infinity;
+  for (const ftm of doc.preprocessor.feature_test_macros) {
+    if (ftm.file === doc.file && ftm.line > firstIncLine)
+      err({ code: "CARAT-HDR-002", module: mod, message: `${ftm.file}:${ftm.line} defines a feature-test macro after an #include, where it has no effect`, patch: `move it above the first #include` });
+  }
+  if (doc.header && !doc.header.startsWith("include/")) {
+    if (!doc.preprocessor.include_guard)
+      err({ code: "CARAT-HDR-001", module: mod, message: `${doc.header} has no include guard`, patch: `#ifndef ${mod.toUpperCase()}_H / #define ${mod.toUpperCase()}_H … #endif` });
+    if (doc.preprocessor.header_conditionals > 0)
+      err({ code: "CARAT-HDR-003", module: mod, message: `${doc.header} compiles conditionally (${doc.preprocessor.header_conditionals} #if): a datum must mean one thing under every flag`, patch: `move the variation into the habit` });
+  }
+  for (const m of doc.macros) {
+    if (!m.is_function_like) continue;
+    const body = m.body.trim();
+    const plain = body.replace(/\.\w+\s*=(?!=)/g, "");
+    if (m.file.endsWith(".h") && !m.file.startsWith("include/")) {
+      const why = /;/.test(body) ? "a statement"
+        : /\b(if|else|for|while|do|switch|case|goto|return)\b/.test(body) ? "control flow"
+        : /##|(^|[^#])#(?!#)\s*\w/.test(body) ? "token pasting or stringizing"
+        : /(^|[^=!<>])=(?!=)|\+\+|--|[-+*/%&|^]=|<<=|>>=/.test(plain) ? "an assignment"
+        : !/\w\s*\(|\)\s*\{/.test(body) ? "neither a call nor a compound literal" : undefined;
+      if (why) err({ code: "CARAT-HDR-004", module: mod, fn: m.name, message: `datum macro ${m.name} expands to ${why}: a datum macro may only expand to a call or a compound literal`, patch: `make it a static inline function in the datum, or move it into the habit` });
+    }
+    if (/;/.test(body) && !/^do\s*\{[\s\S]*\}\s*while\s*\(\s*0\s*\)$/.test(body))
+      err({ code: "CARAT-MACRO-001", module: mod, fn: m.name, message: `statement macro ${m.name} is not wrapped in do { … } while (0): an unbraced if detaches its tail`, patch: `#define ${m.name}(${m.params.join(",")}) do { ${body.replace(/;\s*$/, "")}; } while (0)  (or a static inline function)` });
+    else if (!/;/.test(body) && body && !(body.startsWith("(") && body.endsWith(")")))
+      err({ code: "CARAT-MACRO-001", module: mod, fn: m.name, message: `expression macro ${m.name} is not parenthesized as a whole: precedence leaks out`, patch: `#define ${m.name}(${m.params.join(",")}) (${body})  (or a static inline function)` });
+    for (const prm of m.params) {
+      for (const occ of body.matchAll(new RegExp(`\\b${prm}\\b`, "g"))) {
+        const before = body.slice(0, occ.index).trimEnd(), after = body.slice(occ.index! + prm.length).trimStart();
+        const prev = before.at(-1) ?? "", next = after[0] ?? "";
+        if (prev === "#" || before.endsWith("##") || after.startsWith("##")) continue;
+        if ("(,".includes(prev) && "),".includes(next)) continue;
+        if (prev === "(" && next === "*") continue;
+        err({ code: "CARAT-MACRO-001", module: mod, fn: m.name, message: `parameter '${prm}' of macro ${m.name} is used without parentheses`, patch: `write (${prm})` });
+        break;
+      }
+    }
+  }
 }
 
 // ---------------------------------------------------------------- evidence floors
@@ -840,16 +731,13 @@ function enforceFloors(p: Program) {
   const ledgerPath = "evidence/ledger.json";
   const ledger: any[] = existsSync(ledgerPath) ? JSON.parse(readFileSync(ledgerPath, "utf8")) : [];
   for (const m of p.modules) {
-    if (!m.header) continue;
-    const text = readFileSync(m.header, "utf8");
-    const fl = text.match(/CARAT_EVIDENCE_FLOOR\("([^"]*)"\)/);
-    if (!fl) continue;
-    const dh = datumHash(m.header);
-    const hh = habitHash(m.file);
-    const claims = claimsOf(m.header, p);
-    for (const kv of fl[1]!.split(",")) {
+    if (!m.header || !m.facts.claims.evidence_floor) continue;
+    const dh = m.facts.datum.hash;
+    const hh = m.facts.habit_hash;
+    const claims = claimsOf(m);
+    for (const kv of m.facts.claims.evidence_floor.split(",")) {
       const [kind, floor] = kv.split("=").map((s) => s.trim());
-      for (const c of claims.filter((c) => c.kind === kind)) {
+      for (const c of claims.filter((x) => x.kind === kind)) {
         const e = ledger.find((x) => x.module === m.name && x.claim === c.name);
         let grade = e?.grade ?? "assumed";
         if (e && (e.datum !== dh || e.habit !== hh)) grade = "assumed";
@@ -860,57 +748,68 @@ function enforceFloors(p: Program) {
   }
 }
 
-// ---------------------------------------------------------------- prove (CBMC)
+// ---------------------------------------------------------------- prove & spec (from facts + cbmc --json-ui)
 type Claim = { kind: "law" | "invariant" | "total"; name: string; status?: string };
-function claimsOf(header: string, p: Program): Claim[] {
-  const text = readFileSync(header, "utf8");
+type Param = { name: string; type: string };
+type Gen = { name: string; params: Param[] };
+type Ctx = { mod: string; invName?: string; gen?: Gen; bound?: number; owned: "gen" | "fresh"; slices: Map<string, [string, string]>; structs: Map<string, { type: string; name: string; arr?: string }[]> };
+type Arg = { decl: string; use: string; post?: string };
+
+function claimsOf(m: Module): Claim[] {
   const out: Claim[] = [];
-  for (const m of text.matchAll(/static inline bool (law_\w+)\([^)]*\)\s*CARAT_LAW\("(\w+)"\)/g))
-    out.push({ kind: "law", name: m[1]!, status: m[2]! });
-  for (const m of text.matchAll(/static inline bool (\w+)\([^)]*\)\s*CARAT_INVARIANT/g)) {
-    out.push({ kind: "invariant", name: `${m[1]}:establish` });
-    out.push({ kind: "invariant", name: `${m[1]}:preserve` });
+  for (const l of m.facts.claims.laws) out.push({ kind: "law", name: l.name, status: l.status });
+  for (const inv of m.facts.claims.invariants) {
+    out.push({ kind: "invariant", name: `${inv}:establish` });
+    out.push({ kind: "invariant", name: `${inv}:preserve` });
   }
-  const mod = moduleName(header);
-  for (const f of p.fns.values())
-    if (f.module === mod && !f.internal && has(f, "carat:total")) out.push({ kind: "total", name: f.name });
+  for (const t of m.facts.claims.totals) out.push({ kind: "total", name: t });
   return out;
 }
 
-function fnParams(header: string, fname: string): { name: string; type: string }[] {
-  const text = readFileSync(header, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const m = text.match(new RegExp(`\\b${fname}\\s*\\(([^)]*)\\)`));
-  if (!m) return [];
-  return m[1]!.split(",").map((s) => s.trim()).filter((s) => s && s !== "void").map((s) => {
-    const arr = s.match(/^(.*?)(\w+)\s*\[(?:static\s+)?(\w+)\]$/);
-    if (arr) return { name: arr[2]!, type: `${arr[1]!.trim()}[${arr[3]}]` };
-    const mm = s.match(/^(.*?)(\w+)$/)!;
-    return { name: mm[2]!, type: mm[1]!.trim() };
-  });
+function fnParamsFromFacts(facts: FactsDoc, fname: string): Param[] {
+  const f = facts.functions.find((x) => x.name === fname);
+  if (!f) return [];
+  return f.params.map((p) => ({
+    name: p.name,
+    type: p.array_len ? `${p.type.written.replace(/\*$/, "").trim()}[${p.array_len}]` : p.type.written,
+  }));
+}
+
+function fnRetFromFacts(facts: FactsDoc, fname: string): string {
+  return facts.functions.find((x) => x.name === fname)?.return_type.written ?? "void";
+}
+
+function slicesFromFacts(factsList: FactsDoc[]): Map<string, [string, string]> {
+  const out = new Map<string, [string, string]>();
+  for (const doc of factsList) {
+    for (const r of doc.records) {
+      if (r.fields.length !== 2) continue;
+      const f0 = r.fields[0]!, f1 = r.fields[1]!;
+      if (/^const\s+uint8_t\s*\*$/.test(f0.type.written.trim()) && f1.type.written.trim() === "size_t") {
+        for (const nm of [r.name, ...(r.typedef_names ?? [])].filter((x): x is string => !!x))
+          out.set(nm, [f0.name, f1.name]);
+      }
+    }
+  }
+  return out;
+}
+
+function structsFromFacts(factsList: FactsDoc[]) {
+  const out = new Map<string, { type: string; name: string; arr?: string }[]>();
+  for (const doc of factsList) {
+    for (const r of doc.records) {
+      if (r.tag !== "struct") continue;
+      const fs = r.fields.map((f) => ({ type: f.type.written, name: f.name, arr: f.array_len ?? undefined }));
+      for (const nm of [r.name, ...(r.typedef_names ?? [])].filter((x): x is string => !!x))
+        out.set(nm, fs);
+    }
+  }
+  return out;
 }
 
 const owns = (mod: string, T: string) => T === mod || T.startsWith(`${mod}_`);
-
-// Slice-shaped types get real memory of a nondeterministic length.
-const SLICES = new Map<string, [string, string]>();
-for (const d of ["include", "examples"])
-  for (const f of readdirSync(d).filter((x) => x.endsWith(".h")))
-    for (const m of readFileSync(join(d, f), "utf8").matchAll(/typedef struct \{\s*const uint8_t \*(\w+);\s*size_t (\w+);\s*\} (\w+);/g))
-      SLICES.set(m[3]!, [m[1]!, m[2]!]);
-
-// ---- proof-driver generation ----
-// Values of a module's own types come from its CARAT_GENERATOR when the datum
-// has one (states reachable through the public API, as Hedron §12.1 asks);
-// otherwise they are nondeterministic with the invariant assumed. A
-// (byte pointer, size_t) parameter pair is real memory of that size.
-type Param = { name: string; type: string };
-type Gen = { name: string; params: Param[] };
-type Ctx = { mod: string; invName?: string; gen?: Gen; bound?: number; owned: "gen" | "fresh" };
-type Arg = { decl: string; use: string; post?: string };
 let fresh = 0;
 const BYTE_PTR = /^(uint8_t|void|char|unsigned char)\s*\*$/;
-// Objects are capped at 1 TiB: CBMC's pointer encoding (16 object bits) cannot
-// represent offsets in larger objects. Recorded in every route.
 const lenAssume = (n: string, ctx: Ctx) => `__CPROVER_assume(${n} <= ((size_t)1 << 40)${ctx.bound ? ` && ${n} <= ${ctx.bound}` : ""});`;
 
 function genArgs(ps: Param[], ctx: Ctx): Arg[] {
@@ -935,7 +834,7 @@ function genArg(ctx: Ctx, t: Param): Arg {
   const base = t.type.replace(/\bconst\b/g, "").replace(/\s+/g, " ").trim();
   const arr = base.match(/^(.*)\[(\w+)\]$/);
   if (arr) return { decl: `${arr[1]!.trim()} ${v}[${arr[2]}];`, use: v };
-  const sl = SLICES.get(base);
+  const sl = ctx.slices.get(base);
   if (sl && base !== "carat_untrusted_bytes")
     return { decl: `size_t ${v}_n; ${lenAssume(`${v}_n`, ctx)} uint8_t *${v}_p = malloc(${v}_n); __CPROVER_assume(${v}_p != 0); ${base} ${v} = {.${sl[0]} = ${v}_p, .${sl[1]} = ${v}_n};`, use: v };
   if (base === "carat_untrusted_bytes")
@@ -958,64 +857,79 @@ function genArg(ctx: Ctx, t: Param): Arg {
   return { decl: `${base} ${v};${valid}`, use: v };
 }
 
-function driverBody(p: Program, m: Module, c: Claim, ctx: Ctx): string {
-  const hdr = m.header!;
+function driverBody(m: Module, c: Claim, ctx: Ctx): string {
   if (c.kind === "law") {
-    const ps = genArgs(fnParams(hdr, c.name), ctx);
+    const ps = genArgs(fnParamsFromFacts(m.facts, c.name), ctx);
     return `${ps.map((x) => x.decl).join("\n  ")}\n  __CPROVER_assert(${c.name}(${ps.map((x) => x.use).join(", ")}), "${c.name}");`;
   }
   if (c.kind === "total") {
-    const ps = genArgs(fnParams(hdr, c.name), ctx);
+    const ps = genArgs(fnParamsFromFacts(m.facts, c.name), ctx);
     return `${ps.map((x) => x.decl).join("\n  ")}\n  (void)${c.name}(${ps.map((x) => x.use).join(", ")});`;
   }
-  // invariant: establishment through constructors (*_new, *_init) on fresh
-  // values; preservation through every other public function that takes a
-  // mutable pointer to the type, on generated (or invariant-assumed) values.
   const establish = c.name.endsWith(":establish");
   const isCtor = (f: Fn) => /_(new|init)$/.test(f.name);
-  const list = [...p.fns.values()].filter((f) => f.module === m.name && !f.internal && (establish ? isCtor(f)
-    : !isCtor(f) && fnParams(hdr, f.name).some((t) => t.type.endsWith("*") && !/\bconst\b/.test(t.type) && owns(m.name, t.type.slice(0, -1).trim()))));
+  const list = m.fns.filter((f) => !f.internal && (establish ? isCtor(f)
+    : !isCtor(f) && fnParamsFromFacts(m.facts, f.name).some((t) => t.type.endsWith("*") && !/\bconst\b/.test(t.type) && owns(m.name, t.type.slice(0, -1).trim()))));
   const parts = list.map((f) => {
-    const args = genArgs(fnParams(hdr, f.name), { ...ctx, owned: establish ? "fresh" : "gen" });
+    const args = genArgs(fnParamsFromFacts(m.facts, f.name), { ...ctx, owned: establish ? "fresh" : "gen" });
     const call = `${f.name}(${args.map((a) => a.use).join(", ")})`;
     const posts = args.filter((a) => a.post).map((a) => `${ctx.invName}(&${a.post})`).join(" && ");
-    const ret = readFileSync(hdr, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").match(new RegExp(`([\\w\\s*]+?)\\s+\\**${f.name}\\s*\\(`))?.[1]?.trim().split(/\s+/).pop();
+    const ret = fnRetFromFacts(m.facts, f.name);
     const guardOk = establish && ret !== "void" ? `if (${call} == 0)` : `(void)${call};`;
     return `{ ${args.map((a) => a.decl).join(" ")}\n    ${guardOk} __CPROVER_assert(${posts || "1"}, "${ctx.invName} after ${f.name}"); }`;
   });
   return parts.join("\n  ") || `/* VACUOUS */`;
 }
 
-// A proof that runs past PROVE_TIMEOUT is retried with bounded lengths, then
-// graded assumed: a slow proof is never reported as proven.
+// Parse CBMC --json-ui array output (zero regexes over CBMC text)
+function parseCbmcJson(out: string) {
+  let items: any[] = [];
+  try { items = JSON.parse(out); } catch { return { parsed: false, reached: false, failed: [] as string[], hasUnknown: false, noBody: [] as string[], hasResults: false }; }
+  const results = items.filter((x) => Array.isArray(x.result)).flatMap((x) => x.result);
+  const failedProps = results.filter((r) => r.status === "FAILURE");
+  const reached = failedProps.some((r) => r.description === "carat_reach");
+  const failed = failedProps
+    .filter((r) => r.description !== "carat_reach")
+    .map((r) => `${r.property}: line ${r.sourceLocation?.line ?? "?"} ${r.description}`);
+  const hasUnknown = results.some((r) => r.status === "UNKNOWN");
+  const noBody: string[] = [];
+  for (const x of items) {
+    if (typeof x.messageText === "string" && x.messageText.includes("no body for")) {
+      const words = x.messageText.trim().split(/\s+/);
+      const last = words[words.length - 1]?.replace(/['"]/g, "");
+      if (last && !noBody.includes(last)) noBody.push(last);
+    }
+  }
+  return { parsed: true, reached, failed, hasUnknown, noBody, hasResults: results.length > 0 };
+}
+
 const PROVE_TIMEOUT = 300_000;
 function cbmc(hf: string, m: Module, unwind = 300) {
   const t0 = performance.now();
   const r = run(["cbmc", hf, m.file, ...INC, "--function", "carat_harness", "--bounds-check", "--pointer-check",
     "--signed-overflow-check", "--unsigned-overflow-check", "--undefined-shift-check", "--div-by-zero-check",
-    "--conversion-check", "--unwind", String(unwind), "--unwinding-assertions", "--no-standard-checks", "--object-bits", "16", "--sat-solver", "cadical", "--c23"], { allowFail: true, timeout: PROVE_TIMEOUT });
+    "--conversion-check", "--unwind", String(unwind), "--unwinding-assertions", "--no-standard-checks", "--object-bits", "16", "--sat-solver", "cadical", "--json-ui", "--c23"], { allowFail: true, timeout: PROVE_TIMEOUT });
   const timedOut = r.killed || performance.now() - t0 >= PROVE_TIMEOUT - 500;
-  const allFailed = [...r.out.matchAll(/\[(.*?)\] (.*?): FAILURE/g)].map((x) => `${x[1]}: ${x[2]}`);
-  const reached = allFailed.some((x) => x.includes("carat_reach"));
-  const failed = allFailed.filter((x) => !x.includes("carat_reach"));
-  return { r, secs: (performance.now() - t0) / 1000, reached, failed, timedOut, unwindOnly: !timedOut && failed.length > 0 && failed.every((x) => /unwind/.test(x)) };
+  const parsed = parseCbmcJson(r.out);
+  return { r, secs: (performance.now() - t0) / 1000, reached: parsed.reached, failed: parsed.failed, hasUnknown: parsed.hasUnknown, hasResults: parsed.hasResults, timedOut, unwindOnly: !timedOut && parsed.failed.length > 0 && parsed.failed.every((x) => x.includes("unwind")) };
 }
 
-function prove(p: Program, only: string[], staleOnly = false) {
+function prove(p: Program, allFacts: FactsDoc[], only: string[], staleOnly = false) {
   mkdirSync("build/prove", { recursive: true });
   mkdirSync("evidence", { recursive: true });
   const ledgerPath = "evidence/ledger.json";
   let ledger: any[] = existsSync(ledgerPath) ? JSON.parse(readFileSync(ledgerPath, "utf8")) : [];
+  const slices = slicesFromFacts(allFacts);
+  const structs = structsFromFacts(allFacts);
   for (const m of p.modules) {
     if (!m.header || (only.length && !only.includes(m.name))) continue;
-    const claims = claimsOf(m.header, p);
+    const claims = claimsOf(m);
     if (!claims.length) continue;
-    const text = readFileSync(m.header, "utf8");
-    const invName = text.match(/static inline bool (\w+)\([^)]*\)\s*CARAT_INVARIANT/)?.[1];
-    const dh = datumHash(m.header);
-    const hh = habitHash(m.file);
-    const gm = text.replace(/\/\*[\s\S]*?\*\//g, "").match(/static inline void (\w+)\(([^)]*)\)\s*CARAT_GENERATOR/);
-    const gen = gm ? { name: gm[1]!, params: fnParams(m.header, gm[1]!) } : undefined;
+    const invName = m.facts.claims.invariants[0];
+    const dh = m.facts.datum.hash;
+    const hh = m.facts.habit_hash;
+    const g0 = m.facts.claims.generators[0];
+    const gen = g0 ? { name: g0.name, params: fnParamsFromFacts(m.facts, g0.name) } : undefined;
     for (const c of claims) {
       if (staleOnly) {
         const old = ledger.find((x) => x.module === m.name && x.claim === c.name);
@@ -1023,25 +937,17 @@ function prove(p: Program, only: string[], staleOnly = false) {
       }
       const write = (ctx: Ctx, tag: string) => {
         fresh = 0;
-        const body = driverBody(p, m, c, ctx);
-        // The last statement must FAIL: if it cannot be reached, the assumptions
-        // contradict each other and every other property holds vacuously.
+        const body = driverBody(m, c, ctx);
         const hf = `build/prove/${m.name}__${c.name.replace(/:/g, "_")}${tag}.c`;
         writeFileSync(hf, `#include <stdint.h>\n#include <stdlib.h>\n#include "${basename(m.header!)}"\nvoid carat_harness(void) {\n  ${body}\n  __CPROVER_assert(0, "carat_reach");\n}\n`);
         return { hf, vacuous: body.includes("/* VACUOUS */") };
       };
-      const ctx: Ctx = { mod: m.name, invName, gen, owned: "gen" };
+      const ctx: Ctx = { mod: m.name, invName, gen, owned: "gen", slices, structs };
       const d = write(ctx, "");
       let res = cbmc(d.hf, m);
-      let grade = res.timedOut ? "assumed" : res.reached && !res.failed.length && !d.vacuous && !/UNKNOWN/.test(res.r.out) ? "proven" : res.failed.length ? "refuted" : "assumed";
+      let grade = res.timedOut ? "assumed" : res.reached && !res.failed.length && !d.vacuous && !res.hasUnknown ? "proven" : res.failed.length ? "refuted" : "assumed";
       let route = `cbmc 6.11 (bit-precise, cadical, loops fully unwound, objects <= 1 TiB${gen ? `, states from ${gen.name}` : ""})`;
       let secs = res.secs;
-      // A loop with no invariant over an unbounded length cannot be fully
-      // unwound: bound the lengths and grade the claim checked (Hedron §12.1).
-      // Bounded reruns: lengths <= 64 with loops unrolled at most 70 times, then
-      // lengths <= 16 with loops at most 20 (enough for every length-driven
-      // loop at that bound; a loop that needs more fails its unwinding
-      // assertion and the claim stays assumed).
       for (const bound of [64, 16]) {
         if (!(res.unwindOnly || res.timedOut)) break;
         const why = res.timedOut ? "the larger proof timed out" : "a loop without an invariant";
@@ -1053,9 +959,9 @@ function prove(p: Program, only: string[], staleOnly = false) {
         else { grade = "assumed"; res = rb; }
       }
       const failed = res.failed.slice(0, 4);
-      const unreachable = !res.reached && !res.failed.length && /\*\* Results:/.test(res.r.out);
+      const unreachable = !res.reached && !res.failed.length && res.hasResults;
       const entry = { module: m.name, claim: c.name, kind: c.kind, status: c.status, grade, route, seconds: Number(secs.toFixed(2)), datum: dh, habit: hh, failures: failed,
-        error: grade === "proven" || grade === "checked" || failed.length ? undefined : res.timedOut ? `timed out after ${PROVE_TIMEOUT / 1000}s, also with lengths <= 64 and <= 16` : d.vacuous ? "no function to check this claim against (vacuous)" : unreachable ? "the driver's end is unreachable: its assumptions contradict (vacuous)" : (res.r.err || res.r.out).split("\n").slice(-5).join(" ") };
+        error: grade === "proven" || grade === "checked" || failed.length ? undefined : res.timedOut ? `timed out after ${PROVE_TIMEOUT / 1000}s, also with lengths <= 64 and <= 16` : d.vacuous ? "no function to check this claim against (vacuous)" : unreachable ? "the driver's end is unreachable: its assumptions contradict (vacuous)" : res.r.err.split("\n").slice(-5).join(" ") };
       ledger = ledger.filter((x) => !(x.module === m.name && x.claim === c.name));
       ledger.push(entry);
       console.log(`${grade.padEnd(8)} ${m.name}.${c.name}  (${entry.seconds}s)${failed.length ? "  " + failed.join(" | ") : ""}${entry.error ? "  " + entry.error : ""}`);
@@ -1065,99 +971,43 @@ function prove(p: Program, only: string[], staleOnly = false) {
 }
 
 // ---------------------------------------------------------------- spec (law mutation)
-// A mutant that changes what a public function returns or leaves behind, while
-// every law, invariant and totality claim still holds, shows a promise nobody
-// wrote down (CC-29). "Changes" is decided by CBMC, not by the tests: the
-// original and the mutant run side by side on the same generated inputs, and
-// any difference is a counterexample. Lengths are bounded (SPEC_BOUND), so
-// "equal" means equal up to that bound; "differs" is always a real witness.
 const SPEC_BOUND = 8;
 const SPEC_TIMEOUT = 60_000;
 const SPEC_ARRAY = 3;
-type Field = { type: string; name: string; arr?: string };
-const STRUCTS = new Map<string, Field[]>();
-for (const d of ["include", "examples"])
-  for (const f of readdirSync(d).filter((x) => x.endsWith(".h"))) {
-    const t = readFileSync(join(d, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-    const addStruct = (name: string, body: string) => {
-      const fields: Field[] = [];
-      for (const decl of body.split(";").map((s) => s.trim()).filter(Boolean)) {
-        const a = decl.match(/^(.*?)(\w+)\s*\[(\w+)\]$/);
-        if (a) { fields.push({ type: a[1]!.trim(), name: a[2]!, arr: a[3] }); continue; }
-        const s = decl.match(/^(.*?)(\w+)$/);
-        if (s) fields.push({ type: s[1]!.trim(), name: s[2]! });
-      }
-      STRUCTS.set(name, fields);
-    };
-    for (const m of t.matchAll(/typedef struct(?:\s+\w+)?\s*\{([^{}]*)\}\s*(\w+)\s*;/g)) addStruct(m[2]!, m[1]!);
-    for (const m of t.matchAll(/(?<!typedef\s)struct\s+(\w+)\s*\{([^{}]*)\}\s*;/g)) if (!STRUCTS.has(m[1]!)) addStruct(m[1]!, m[2]!);
-  }
-function retType(header: string, fname: string): string {
-  const t = readFileSync(header, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-  const m = t.match(new RegExp(`(?:^|[;}\\n])\\s*(?:\\[\\[\\w+\\]\\]\\s*)?([A-Za-z_][\\w\\s]*?[\\s*]+)${fname}\\s*\\(`));
-  return (m?.[1] ?? "void").replace(/\s+/g, " ").replace(/\s*\*\s*/g, " *").trim();
-}
-// The function whose body holds `line` in `file`.
-function fnAtLine(file: string, line: number): string | undefined {
-  const j = JSON.parse(run(["clang", STD, ...INC, "-fsyntax-only", "-Xclang", "-ast-dump=json", file]).out);
-  let cur = file, ln = 0, found: string | undefined;
-  const pos = (loc: any) => {
-    if (!loc || typeof loc !== "object") return ln;
-    if (loc.expansionLoc) return pos(loc.expansionLoc);
-    if (typeof loc.file === "string") cur = loc.file;
-    if (typeof loc.line === "number") ln = loc.line;
-    return ln;
-  };
-  for (const n of j.inner ?? []) {
-    pos(n.loc);
-    const a = pos(n.range?.begin), b = pos(n.range?.end);
-    if (n.kind === "FunctionDecl" && cur === file && n.inner?.some((c: any) => c.kind === "CompoundStmt") && a <= line && line <= b) found = n.name;
-  }
-  return found;
-}
-// Two passes: loops unrolled SPEC_BOUND + 4 times first (enough for every
-// loop driven by a length <= SPEC_BOUND), then 300 only when the short pass
-// failed on nothing but its unwinding assertions. A property failure in the
-// short pass is a real execution: paths past the bound are cut, not continued.
+
 function cbmcFiles(files: string[], opts: { checks: boolean; defs?: string[] }) {
   const short = cbmcOnce(files, opts, SPEC_BOUND + 4);
-  const onlyUnwind = !short.timedOut && short.failed.length > 0 && short.failed.every((x) => /unwind/.test(x));
+  const onlyUnwind = !short.timedOut && short.failed.length > 0 && short.failed.every((x) => x.includes("unwind"));
   return onlyUnwind ? cbmcOnce(files, opts, 300) : short;
 }
 function cbmcOnce(files: string[], opts: { checks: boolean; defs?: string[] }, unwind: number) {
   const checks = opts.checks ? ["--bounds-check", "--pointer-check", "--signed-overflow-check", "--unsigned-overflow-check", "--undefined-shift-check", "--div-by-zero-check", "--conversion-check"] : [];
   const t0 = performance.now();
-  const r = run(["cbmc", ...files, ...INC, ...(opts.defs ?? []), "--function", "carat_harness", ...checks, "--unwind", String(unwind), "--unwinding-assertions", "--no-standard-checks", "--object-bits", "16", "--sat-solver", "cadical", "--c23"], { allowFail: true, timeout: SPEC_TIMEOUT });
+  const r = run(["cbmc", ...files, ...INC, ...(opts.defs ?? []), "--function", "carat_harness", ...checks, "--unwind", String(unwind), "--unwinding-assertions", "--no-standard-checks", "--object-bits", "16", "--sat-solver", "cadical", "--json-ui", "--c23"], { allowFail: true, timeout: SPEC_TIMEOUT });
   const timedOut = r.killed || performance.now() - t0 >= SPEC_TIMEOUT - 500;
-  const allFailed = [...r.out.matchAll(/\[(.*?)\] (.*?): FAILURE/g)].map((x) => `${x[1]}: ${x[2]}`);
-  const noBody = [...new Set([...(r.out + r.err).matchAll(/no body for (?:function|callee) '?(\w+)'?/g)].map((x) => x[1]!))];
-  return { r, reached: allFailed.some((x) => x.includes("carat_reach")), failed: allFailed.filter((x) => !x.includes("carat_reach")), noBody, timedOut };
+  const parsed = parseCbmcJson(r.out);
+  return { r, reached: parsed.reached, failed: parsed.failed, noBody: parsed.noBody, timedOut };
 }
-// Two worlds: every input is built twice from the same nondeterministic
-// values, once for the original and once for the mutant, so neither run can
-// see the other's writes. Buffers get identical contents in separate memory.
+
 type World = { declA: string[]; declB: string[]; useA: string[]; useB: string[]; post: string[]; unmodelled?: string };
-// Fixed-size buffers keep memcpy and memcmp concrete, so CBMC never unrolls
-// them to the symbolic limit; the length handed to the function stays
-// nondeterministic up to the bound.
+type ObsResult = { declA: string[]; declB: string[]; checks: string[]; unmodelled?: string };
 const SPEC_PRELUDE = `static int carat_spec_bytes_eq(const uint8_t *a, const uint8_t *b, size_t n) {
   for (size_t i = 0; i < n; i++) { if (a[i] != b[i]) return 0; }
   return 1;
 }`;
 const PTR_EQ = (a: string, b: string) => `(((${a}) == 0) == ((${b}) == 0) && __CPROVER_POINTER_OFFSET(${a}) == __CPROVER_POINTER_OFFSET(${b}))`;
-// Equality as the datum can see it: slices by content, pointers by offset
-// within their object, structs field by field (never padding).
-function obsEq(type: string, a: string, b: string, depth = 0): string {
+
+function obsEq(type: string, a: string, b: string, ctx: Ctx, depth = 0): string {
   const base = type.replace(/\b(const|volatile)\b/g, "").replace(/\s+/g, " ").trim();
-  const sl = SLICES.get(base);
+  const sl = ctx.slices.get(base);
   if (sl) return `(${a}.${sl[1]} == ${b}.${sl[1]} && carat_spec_bytes_eq(${a}.${sl[0]}, ${b}.${sl[0]}, ${a}.${sl[1]}))`;
   if (base.endsWith("*")) return PTR_EQ(a, b);
-  const fs = STRUCTS.get(base);
+  const fs = ctx.structs.get(base);
   if (fs && depth < 4)
-    return fs.length ? fs.map((f) => (f.arr ? `memcmp(${a}.${f.name}, ${b}.${f.name}, sizeof ${a}.${f.name}) == 0` : obsEq(f.type, `${a}.${f.name}`, `${b}.${f.name}`, depth + 1))).join(" && ") : "1";
+    return fs.length ? fs.map((f) => (f.arr ? `memcmp(${a}.${f.name}, ${b}.${f.name}, sizeof ${a}.${f.name}) == 0` : obsEq(f.type, `${a}.${f.name}`, `${b}.${f.name}`, ctx, depth + 1))).join(" && ") : "1";
   return `${a} == ${b}`;
 }
-type ObsResult = { declA: string[]; declB: string[]; checks: string[]; unmodelled?: string };
+
 function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: string) => ObsResult): World {
   const w: World = { declA: [], declB: [], useA: [], useB: [], post: [] };
   for (let i = 0; i < ps.length; i++) {
@@ -1174,12 +1024,11 @@ function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: s
       continue;
     }
     if (base.endsWith("*") && nx && nx.type.replace(/\bconst\b/g, "").trim() === "size_t" && !BYTE_PTR.test(base) && !owns(ctx.mod, base.slice(0, -1).trim())) {
-      // an array of slices (str8 parts[], n): up to SPEC_ARRAY views, each over its own bytes
-      const ET = base.slice(0, -1).trim(), esl = SLICES.get(ET);
+      const ET = base.slice(0, -1).trim(), esl = ctx.slices.get(ET);
       if (!esl) { w.unmodelled = `a (${base}, size_t) pair is not modelled`; return w; }
       const K = SPEC_ARRAY;
       w.declA.push(`uint8_t ${v}_bytes[${K}][${SPEC_BOUND}]; ${ET} ${v}[${K}]; for (size_t k = 0; k < ${K}; k++) { size_t len; __CPROVER_assume(len <= ${SPEC_BOUND}); ${v}[k] = (${ET}){.${esl[0]} = ${v}_bytes[k], .${esl[1]} = len}; } size_t ${v}_n; __CPROVER_assume(${v}_n <= ${K});`);
-      w.useA.push(v, `${v}_n`); w.useB.push(v, `${v}_n`); /* read-only views: shared */
+      w.useA.push(v, `${v}_n`); w.useB.push(v, `${v}_n`);
       i++;
       continue;
     }
@@ -1191,10 +1040,10 @@ function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: s
       if (mutable) w.post.push(`__CPROVER_array_equal(${v}, ${v}_b)`);
       continue;
     }
-    if (SLICES.has(base) && base !== "carat_untrusted_bytes") {
-      const sl = SLICES.get(base)!;
+    if (ctx.slices.has(base) && base !== "carat_untrusted_bytes") {
+      const sl = ctx.slices.get(base)!;
       w.declA.push(`uint8_t ${v}_p[${SPEC_BOUND}]; size_t ${v}_n; __CPROVER_assume(${v}_n <= ${SPEC_BOUND}); ${base} ${v} = {.${sl[0]} = ${v}_p, .${sl[1]} = ${v}_n};`);
-      w.useA.push(v); w.useB.push(v); /* read-only view: shared */
+      w.useA.push(v); w.useB.push(v);
       continue;
     }
     if (base === "carat_untrusted_bytes") {
@@ -1210,11 +1059,9 @@ function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: s
         if (g.unmodelled) { w.unmodelled = g.unmodelled; return w; }
         w.declA.push(`${g.declA.join(" ")} ${T} ${v}; ${ctx.gen.name}(&${v}${g.useA.map((u) => `, ${u}`).join("")});`);
         w.declB.push(`${g.declB.join(" ")} ${T} ${v}_b; ${ctx.gen.name}(&${v}_b${g.useB.map((u) => `, ${u}`).join("")});`);
-        w.post.push(...g.post); // the generator's buffers (an arena's storage) are observable too
+        w.post.push(...g.post);
       } else {
-        // no generator: the copy shares any memory the state points to, so the
-        // two runs are not independent. Equivalence is then not decided.
-        if ((STRUCTS.get(T) ?? []).some((f) => f.type.trim().endsWith("*"))) { w.unmodelled = `${T} owns memory and its datum has no CARAT_GENERATOR`; return w; }
+        if ((ctx.structs.get(T) ?? []).some((f) => f.type.trim().endsWith("*"))) { w.unmodelled = `${T} owns memory and its datum has no CARAT_GENERATOR`; return w; }
         w.declA.push(`${T} ${v};${ctx.invName ? ` __CPROVER_assume(${ctx.invName}(&${v}));` : ""}`);
         w.declB.push(`${T} ${v}_b = ${v};`);
       }
@@ -1223,7 +1070,7 @@ function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: s
         const obs = observers(T, v, `${v}_b`);
         if (obs.unmodelled) { w.unmodelled = obs.unmodelled; return w; }
         w.declA.push(...obs.declA); w.declB.push(...obs.declB);
-        w.post.push(...(obs.checks.length ? obs.checks : [obsEq(T, v, `${v}_b`)]));
+        w.post.push(...(obs.checks.length ? obs.checks : [obsEq(T, v, `${v}_b`, ctx)]));
       }
       continue;
     }
@@ -1231,7 +1078,7 @@ function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: s
     if (isPtr) {
       w.declA.push(`${T} ${v};${valid}`); w.declB.push(`${T} ${v}_b = ${v};`);
       w.useA.push(`&${v}`); w.useB.push(`&${v}_b`);
-      if (mutable) w.post.push(obsEq(T, v, `${v}_b`));
+      if (mutable) w.post.push(obsEq(T, v, `${v}_b`, ctx));
       continue;
     }
     w.declA.push(`${base} ${v};${valid}`);
@@ -1240,43 +1087,41 @@ function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: s
   return w;
 }
 
-function specCheck(p: Program, mutant: { module: string; file: string; line: number }) {
+function specCheck(p: Program, allFacts: FactsDoc[], mutant: { module: string; file: string; line: number }) {
   const t0 = performance.now();
   const secs = () => Number(((performance.now() - t0) / 1000).toFixed(2));
   const m = p.modules.find((x) => x.name === mutant.module);
-  if (!m?.header || !claimsOf(m.header, p).length) return { ...mutant, verdict: "no-claims", seconds: secs() };
+  if (!m?.header || !claimsOf(m).length) return { ...mutant, verdict: "no-claims", seconds: secs() };
   const hdr = m.header;
-  const text = readFileSync(hdr, "utf8");
-  const invName = text.match(/static inline bool (\w+)\([^)]*\)\s*CARAT_INVARIANT/)?.[1];
-  const gm = text.replace(/\/\*[\s\S]*?\*\//g, "").match(/static inline void (\w+)\(([^)]*)\)\s*CARAT_GENERATOR/);
-  const gen = gm ? { name: gm[1]!, params: fnParams(hdr, gm[1]!) } : undefined;
-  const usesTasks = /carat_task\.h/.test(readFileSync(m.file, "utf8") + text);
+  const slices = slicesFromFacts(allFacts);
+  const structs = structsFromFacts(allFacts);
+  const invName = m.facts.claims.invariants[0];
+  const g0 = m.facts.claims.generators[0];
+  const gen = g0 ? { name: g0.name, params: fnParamsFromFacts(m.facts, g0.name) } : undefined;
+  const usesTasks = m.facts.preprocessor.includes.some((i) => i.target === "carat_task.h");
   const extra = usesTasks ? ["src/carat_task.c"] : [];
   const defs = usesTasks ? ["-DCARAT_PURE"] : [];
   const dir = `build/spec/${mutant.module}`;
   mkdirSync(dir, { recursive: true });
   const tag = `${basename(dirname(mutant.file))}_${mutant.line}`;
-  // Which public functions can reach the mutated line (the module's call graph).
-  const hit = fnAtLine(m.file, mutant.line);
+  const hit = m.facts.functions.find((fn) => fn.body_range && fn.body_range.file === m.file && fn.body_range.start_line <= mutant.line && mutant.line <= fn.body_range.end_line)?.name;
   const fnsHere = m.fns;
   const reaches = (from: Fn, seen = new Set<string>()): boolean => {
     if (from.name === hit) return true;
     if (seen.has(from.name)) return false;
     seen.add(from.name);
-    // a function named as a value (a callback for carat_par_for) is reached too
     return [...from.calls, ...from.refs].some((c) => { const g = fnsHere.find((x) => x.name === c); return !!g && reaches(g, seen); });
   };
-  const pubAll = fnsHere.filter((f) => !f.internal && new RegExp(`\\b${f.name}\\s*\\(`).test(text));
+  const hdrDecls = new Set(m.facts.declarations.filter((d) => d.file === hdr).map((d) => d.name));
+  const pubAll = fnsHere.filter((f) => !f.internal && hdrDecls.has(f.name));
   const pub = hit ? pubAll.filter((f) => reaches(f)) : pubAll;
   if (hit && !pub.length) return { ...mutant, verdict: "equivalent", why: `no public function reaches ${hit}`, mutated: hit, seconds: secs() };
-  // 1. Do the claims notice? Any failure on the mutant (a law, an invariant, a
-  //    trap a total function must not reach, a loop that no longer ends) does.
-  const ctx: Ctx = { mod: m.name, invName, gen, owned: "gen", bound: SPEC_BOUND };
+  const ctx: Ctx = { mod: m.name, invName, gen, owned: "gen", bound: SPEC_BOUND, slices, structs };
   const undecided: string[] = [];
-  for (const c of claimsOf(hdr, p)) {
+  for (const c of claimsOf(m)) {
     if (c.kind === "total" && !pub.some((f) => f.name === c.name)) continue;
     fresh = 0;
-    const body = driverBody(p, m, c, ctx);
+    const body = driverBody(m, c, ctx);
     if (body.includes("/* VACUOUS */")) continue;
     const hf = `${dir}/${tag}__${c.name.replace(/:/g, "_")}.c`;
     writeFileSync(hf, `#include <stdint.h>\n#include <stdlib.h>\n#include "${basename(hdr)}"\nvoid carat_harness(void) {\n  ${body}\n  __CPROVER_assert(0, "carat_reach");\n}\n`);
@@ -1284,29 +1129,26 @@ function specCheck(p: Program, mutant: { module: string; file: string; line: num
     if (res.failed.length) return { ...mutant, verdict: "caught", by: c.name, witness: res.failed[0], mutated: hit, seconds: secs() };
     if (res.timedOut || !res.reached) undecided.push(c.name);
   }
-  // 2. Every claim holds on the mutant. Does a public function that reaches the
-  //    mutated line behave differently, as the datum can observe it?
   const names = pubAll.map((f) => f.name);
   const ren = (pre: string) => names.map((n) => `#define ${n} ${pre}_${n}`).join("\n");
   const abs = (f: string) => join(process.cwd(), f);
   writeFileSync(`${dir}/${tag}__orig.c`, `${ren("orig")}\n#include "${abs(m.file)}"\n`);
   writeFileSync(`${dir}/${tag}__mut.c`, `${ren("mut")}\n#include "${abs(mutant.file)}"\n`);
-  // Observers of a state type: public functions marked CARAT_OBSERVER whose
-  // first parameter is a const pointer to it (including multi-argument observers).
   const observers = (T: string, a: string, b: string): ObsResult => {
     const out: ObsResult = { declA: [], declB: [], checks: [] };
     for (const f of pubAll.filter((x) => has(x, "carat:observer"))) {
-      const ps = fnParams(hdr, f.name);
+      const ps = fnParamsFromFacts(m.facts, f.name);
       if (!ps.length || !/\bconst\b/.test(ps[0]!.type) || ps[0]!.type.replace(/\bconst\b|\*/g, "").trim() !== T) continue;
+      const rty = fnRetFromFacts(m.facts, f.name);
       if (ps.length === 1) {
-        out.checks.push(obsEq(retType(hdr, f.name), `orig_${f.name}(&${a})`, `mut_${f.name}(&${b})`));
+        out.checks.push(obsEq(rty, `orig_${f.name}(&${a})`, `mut_${f.name}(&${b})`, ctx));
         continue;
       }
       const ex = twoWorlds(ps.slice(1), { ...ctx, gen: undefined }, () => ({ declA: [], declB: [], checks: [] }));
       if (ex.unmodelled) return { declA: [], declB: [], checks: [], unmodelled: `observer ${f.name}: ${ex.unmodelled}` };
       out.declA.push(...ex.declA); out.declB.push(...ex.declB);
       const argsA = [`&${a}`, ...ex.useA].join(", "), argsB = [`&${b}`, ...ex.useB].join(", ");
-      out.checks.push(obsEq(retType(hdr, f.name), `orig_${f.name}(${argsA})`, `mut_${f.name}(${argsB})`), ...ex.post);
+      out.checks.push(obsEq(rty, `orig_${f.name}(${argsA})`, `mut_${f.name}(${argsB})`, ctx), ...ex.post);
     }
     return out;
   };
@@ -1314,23 +1156,22 @@ function specCheck(p: Program, mutant: { module: string; file: string; line: num
   let unknown: string | undefined;
   for (const f of pub) {
     fresh = 0;
-    const w = twoWorlds(fnParams(hdr, f.name), ctx, observers);
+    const w = twoWorlds(fnParamsFromFacts(m.facts, f.name), ctx, observers);
     if (w.unmodelled) { unknown ??= `${f.name}: ${w.unmodelled}`; continue; }
-    const R = retType(hdr, f.name);
+    const R = fnRetFromFacts(m.facts, f.name);
     const ret = R === "void" ? `orig_${f.name}(${w.useA.join(", ")});\n  mut_${f.name}(${w.useB.join(", ")});`
       : `${R} r1 = orig_${f.name}(${w.useA.join(", ")});\n  ${R} r2 = mut_${f.name}(${w.useB.join(", ")});`;
-    const eq = [...(R === "void" ? [] : [obsEq(R, "r1", "r2")]), ...w.post].join(" && ") || "1";
+    const eq = [...(R === "void" ? [] : [obsEq(R, "r1", "r2", ctx)]), ...w.post].join(" && ") || "1";
     const hf = `${dir}/${tag}__eq_${f.name}.c`;
     writeFileSync(hf, `#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n${ren("orig")}\n#include "${basename(hdr)}"\n${SPEC_PRELUDE}\n${names.map((n) => `extern __typeof__(orig_${n}) mut_${n};`).join("\n")}\nvoid carat_harness(void) {\n  ${w.declA.join("\n  ")}\n  ${w.declB.join("\n  ")}\n  ${ret}\n  __CPROVER_assert(${eq}, "carat_equiv");\n  __CPROVER_assert(0, "carat_reach");\n}\n`);
     const res = cbmcFiles([hf, `${dir}/${tag}__orig.c`, `${dir}/${tag}__mut.c`, ...extra], { checks: true, defs });
-    // a difference (in value or in trap behavior) is a gap only if every claim was decided on the mutant
     const trapDiff = res.failed.some((x) => !x.includes("carat_equiv") && !x.includes("unwind") && x.includes("mut_"));
     if (res.failed.some((x) => x.includes("carat_equiv")) || trapDiff)
       return undecided.length ? { ...mutant, verdict: "unknown", why: `${f.name} differs, but ${undecided.join(", ")} did not finish on the mutant`, mutated: hit, seconds: secs() }
         : { ...mutant, verdict: "gap", fn: f.name, mutated: hit, seconds: secs() };
     if (res.timedOut) unknown ??= `${f.name}: timed out after ${SPEC_TIMEOUT / 1000}s`;
     else if (res.noBody.length) unknown ??= `${f.name}: no body for ${res.noBody.join(", ")}`;
-    else if (!res.reached) unknown ??= `${f.name}: ${res.failed[0] ?? (res.r.err || res.r.out).split("\n").filter(Boolean).slice(-2).join(" ")}`;
+    else if (!res.reached) unknown ??= `${f.name}: ${res.failed[0] ?? res.r.err.split("\n").filter(Boolean).slice(-2).join(" ")}`;
   }
   return { ...mutant, verdict: unknown ? "unknown" : "equivalent", why: unknown, mutated: hit, seconds: secs() };
 }
@@ -1342,10 +1183,6 @@ function defaultFiles() {
   return out.sort();
 }
 
-function load(files: string[]) {
-  return new Program(files.map((f) => parseIR(f, emitIR(f))));
-}
-
 const [cmd, ...rest] = process.argv.slice(2);
 const json = rest.includes("--json");
 const args = rest.filter((a) => a !== "--json");
@@ -1353,11 +1190,10 @@ const args = rest.filter((a) => a !== "--json");
 if (cmd === "check") {
   const t0 = performance.now();
   const files = args.length ? args : defaultFiles();
-  const p = load(files.includes("examples/main.c") || args.length ? files : files);
-  for (const f of files) compileStrict(f);
+  const facts = await loadFacts(files);
+  const p = new Program(facts.map(factsToModule));
   for (const m of p.modules) for (const f of m.fns) checkFn(p, f);
-  for (const f of files) astRules(p, f);
-  for (const f of files) textRules(f);
+  for (const doc of facts) checkFacts(p, doc);
   enforceFloors(p);
   const ms = Math.round(performance.now() - t0);
   const seen = new Set<string>();
@@ -1374,7 +1210,8 @@ if (cmd === "check") {
   process.exit(errors.length ? 1 : 0);
 } else if (cmd === "bounds") {
   const [fname, ...files] = args;
-  const p = load(files.length ? files : defaultFiles());
+  const facts = await loadFacts(files.length ? files : defaultFiles());
+  const p = new Program(facts.map(factsToModule));
   const f = [...p.fns.values()].find((x) => x.name === fname);
   if (!f) { console.error(`no function ${fname}`); process.exit(2); }
   const m = p.measure(f);
@@ -1390,34 +1227,37 @@ if (cmd === "check") {
   row("traps", has(f, "carat:total") ? "total" : "may trap", `${fmtN(m.cost.guard)} guard site(s); total is graded by prove`);
   row("stack", has(f, "carat:stack:bounded") ? "bounded" : "-", m.bounded ? "bounded" : "unbounded");
   const ledger: any[] = existsSync("evidence/ledger.json") ? JSON.parse(readFileSync("evidence/ledger.json", "utf8")) : [];
+  const mod = p.modules.find((x) => x.name === f.module);
   const ev = ledger.filter((x) => x.module === f.module);
-  row("evidence", (m => m ? m[1]! : "no floor")(f.module && existsSync(headerFor(f.file) ?? "") ? readFileSync(headerFor(f.file)!, "utf8").match(/CARAT_EVIDENCE_FLOOR\("([^"]*)"\)/) : null), ev.length ? `${ev.filter((x) => x.grade === "proven").length}/${ev.length} claims proven in ${f.module}` : "none");
+  row("evidence", mod?.facts.claims.evidence_floor ?? "no floor", ev.length ? `${ev.filter((x) => x.grade === "proven").length}/${ev.length} claims proven in ${f.module}` : "none");
   if (m.derivation.length) {
     console.log(`\nderivation:`);
     for (const s of m.derivation) console.log(`  ${s.kind.padEnd(8)} ${s.detail}`);
   }
 } else if (cmd === "spec") {
-  // batch: [{ module, file, line }]; one JSON verdict per line on stdout
   const batch: { module: string; file: string; line: number }[] = JSON.parse(readFileSync(args[0]!, "utf8"));
-  const p = load(defaultFiles());
-  for (const mu of batch) console.log(JSON.stringify(specCheck(p, mu)));
+  const facts = await loadFacts(defaultFiles());
+  const p = new Program(facts.map(factsToModule));
+  for (const mu of batch) console.log(JSON.stringify(specCheck(p, facts, mu)));
 } else if (cmd === "datum") {
   const [sub, ...hs] = args;
   const headers = hs.length ? hs : readdirSync("examples").filter((f) => f.endsWith(".h")).sort().map((f) => join("examples", f));
+  const docs = await Promise.all(headers.map((h) => extractOne(h, true)));
+  const byHdr = new Map(headers.map((h, i) => [h, docs[i]!]));
   if (sub === "items") {
-    for (const h of headers) for (const [k, v] of headerItems(h)) console.log(`${v}  ${h}  ${k}`);
+    for (const h of headers) for (const it of byHdr.get(h)!.datum.items) console.log(`${it.hash}  ${h}  ${it.key}`);
   } else if (sub === "hash") {
-    for (const h of headers) console.log(`${datumHash(h)}  ${h}`);
+    for (const h of headers) console.log(`${byHdr.get(h)!.datum.hash}  ${h}`);
   } else if (sub === "lock") {
     const lock: Record<string, Record<string, string>> = {};
-    for (const h of headers) lock[h] = Object.fromEntries(headerItems(h));
+    for (const h of headers) lock[h] = Object.fromEntries(byHdr.get(h)!.datum.items.map((it) => [it.key, it.hash]));
     writeFileSync("datum.lock", JSON.stringify(lock, null, 1) + "\n");
     console.log(`wrote datum.lock (${headers.length} datums)`);
   } else if (sub === "diff") {
     const lock = JSON.parse(readFileSync("datum.lock", "utf8"));
     let changed = 0;
     for (const h of headers) {
-      const now = headerItems(h);
+      const now = new Map(byHdr.get(h)!.datum.items.map((it) => [it.key, it.hash]));
       const was: Record<string, string> = lock[h] ?? {};
       for (const [k, v] of now) if (was[k] !== v) { changed++; console.log(`${was[k] ? "changed" : "added  "}  ${h}  ${k}`); }
       for (const k of Object.keys(was)) if (!now.has(k)) { changed++; console.log(`removed  ${h}  ${k}`); }
@@ -1426,8 +1266,9 @@ if (cmd === "check") {
     process.exit(changed ? 1 : 0);
   }
 } else if (cmd === "prove") {
-  const p = load(defaultFiles());
-  prove(p, args.filter((a) => a !== "--stale"), args.includes("--stale"));
+  const facts = await loadFacts(defaultFiles());
+  const p = new Program(facts.map(factsToModule));
+  prove(p, facts, args.filter((a) => a !== "--stale"), args.includes("--stale"));
 } else {
   console.log("usage: carat check|bounds|datum|prove (see header of tools/carat.ts)");
   process.exit(2);
