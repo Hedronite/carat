@@ -1034,7 +1034,7 @@ function prove(p: Program, only: string[], staleOnly = false) {
       const d = write(ctx, "");
       let res = cbmc(d.hf, m);
       let grade = res.timedOut ? "assumed" : res.reached && !res.failed.length && !d.vacuous && !/UNKNOWN/.test(res.r.out) ? "proven" : res.failed.length ? "refuted" : "assumed";
-      let route = `cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB${gen ? `, states from ${gen.name}` : ""})`;
+      let route = `cbmc 6.11 (bit-precise, cadical, loops fully unwound, objects <= 1 TiB${gen ? `, states from ${gen.name}` : ""})`;
       let secs = res.secs;
       // A loop with no invariant over an unbounded length cannot be fully
       // unwound: bound the lengths and grade the claim checked (Hedron §12.1).
@@ -1322,9 +1322,10 @@ function specCheck(p: Program, mutant: { module: string; file: string; line: num
     const eq = [...(R === "void" ? [] : [obsEq(R, "r1", "r2")]), ...w.post].join(" && ") || "1";
     const hf = `${dir}/${tag}__eq_${f.name}.c`;
     writeFileSync(hf, `#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n${ren("orig")}\n#include "${basename(hdr)}"\n${SPEC_PRELUDE}\n${names.map((n) => `extern __typeof__(orig_${n}) mut_${n};`).join("\n")}\nvoid carat_harness(void) {\n  ${w.declA.join("\n  ")}\n  ${w.declB.join("\n  ")}\n  ${ret}\n  __CPROVER_assert(${eq}, "carat_equiv");\n  __CPROVER_assert(0, "carat_reach");\n}\n`);
-    const res = cbmcFiles([hf, `${dir}/${tag}__orig.c`, `${dir}/${tag}__mut.c`, ...extra], { checks: false, defs });
-    // a difference is a gap only if every claim was decided on the mutant
-    if (res.failed.some((x) => x.includes("carat_equiv")))
+    const res = cbmcFiles([hf, `${dir}/${tag}__orig.c`, `${dir}/${tag}__mut.c`, ...extra], { checks: true, defs });
+    // a difference (in value or in trap behavior) is a gap only if every claim was decided on the mutant
+    const trapDiff = res.failed.some((x) => !x.includes("carat_equiv") && !x.includes("unwind") && x.includes("mut_"));
+    if (res.failed.some((x) => x.includes("carat_equiv")) || trapDiff)
       return undecided.length ? { ...mutant, verdict: "unknown", why: `${f.name} differs, but ${undecided.join(", ")} did not finish on the mutant`, mutated: hit, seconds: secs() }
         : { ...mutant, verdict: "gap", fn: f.name, mutated: hit, seconds: secs() };
     if (res.timedOut) unknown ??= `${f.name}: timed out after ${SPEC_TIMEOUT / 1000}s`;
