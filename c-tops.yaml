@@ -1,0 +1,58 @@
+# C-TOPS 0.2.0 instance for this repository.
+# Validate against tops/c-tops.schema.json. The gate: bun tools/ctops.ts gate
+protocol:
+  id: c-tops
+  version: "0.2.0"
+  spec: ./tops/C-TOPS.md
+  adopted: "2026-11-30"
+
+enforce: strict          # strict | ratchet (ratchet holds counts in c-tops-baseline.json)
+baseline: c-tops-baseline.json
+
+toolchain:
+  cc: clang
+  pin: "Apple clang version 21.0.0"   # hygiene fails when `clang --version` disagrees
+  std: c23
+
+modules:                 # one class per module; main.c is the binary entry, not a module
+  - { file: examples/ratelimit.c, class: library-core }
+  - { file: examples/port.c,      class: library-core }
+  - { file: examples/str8.c,      class: library-core }
+  - { file: examples/arena.c,     class: library-core }
+  - { file: examples/bytebuf.c,   class: library-core }
+  - { file: examples/histo.c,     class: library-core }
+  - { file: examples/gate.c,      class: binary-service }
+  - { file: src/carat_task.c,      class: runtime }
+  - { file: src/carat_cap.c,       class: runtime }
+
+layers:
+  fuzz: { enabled: false, reason: "no libFuzzer harnesses yet; tier 2", expires: "2027-01-31" }
+
+mutation:
+  scope: all             # all | changed (changed: lines in git diff HEAD). This repo is small: mutate everything.
+  # Each explained survivor: { file, line, mutator, reason, expires }. Equivalent
+  # mutants change no observable behaviour; the others name the path no test reaches.
+  acks:
+    - { file: examples/bytebuf.c, line: 16, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: at needed == cap a same-size realloc changes nothing observable" }
+    - { file: examples/bytebuf.c, line: 18, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: one extra doubling; capacity is not observable through the datum" }
+    - { file: examples/gate.c, line: 22, mutator: ARITHMETIC_BASE, expires: "2027-03-01", reason: "equivalent at test scale: tenant skew of a few ns moves no whole-second refill" }
+    - { file: examples/gate.c, line: 32, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: both branches give GATE_MAX_TENANTS at equality" }
+    - { file: examples/ratelimit.c, line: 20, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: secs == 0 refills by 0 and advances last by 0 (proved: law_take_spends_one)" }
+    - { file: examples/ratelimit.c, line: 21, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: both branches give UINT32_MAX at equality" }
+    - { file: examples/str8.c, line: 7, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: clamps start to len when it already equals len" }
+    - { file: examples/str8.c, line: 8, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: clamps end to len when it already equals len" }
+    - { file: examples/str8.c, line: 9, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: sets end to start when it already equals start" }
+    - { file: src/carat_cap.c, line: 20, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: at off == n the extra write(…, 0) returns 0 and the loop ends" }
+    - { file: src/carat_cap.c, line: 21, mutator: ARITHMETIC_BASE, expires: "2027-03-01", reason: "untested path: matters only after a partial write, which a pipe test cannot force" }
+    - { file: src/carat_cap.c, line: 22, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: write returns 0 only for a zero-length write, which the loop never issues" }
+    - { file: src/carat_cap.c, line: 22, mutator: CONDITIONALS_NEGATION, expires: "2027-03-01", reason: "untested path: differs only after a partial write" }
+    - { file: src/carat_cap.c, line: 30, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: snprintf of a number and a newline is never empty" }
+    - { file: src/carat_task.c, line: 78, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: both branches give WORKERS at equality" }
+
+spec:
+  # Each acknowledged spec gap: { file, line, mutator, reason, expires }. A gap is
+  # a mutant that changes what a public function does while every claim holds.
+  acks: []
+
+laws:
+  acks: []               # { law, file, reason, expires } per acknowledged soft instance

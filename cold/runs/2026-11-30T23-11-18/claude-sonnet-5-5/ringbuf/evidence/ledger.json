@@ -1,0 +1,57 @@
+[
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_invariant:establish",
+  "kind": "invariant",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound)",
+  "seconds": 0.06,
+  "datum": "94e84c145ae11cd0",
+  "habit": "3cd86f9162b99d43",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_invariant:preserve",
+  "kind": "invariant",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound)",
+  "seconds": 0.08,
+  "datum": "94e84c145ae11cd0",
+  "habit": "3cd86f9162b99d43",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_push",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound)",
+  "seconds": 0.06,
+  "datum": "94e84c145ae11cd0",
+  "habit": "3cd86f9162b99d43",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_pop",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound)",
+  "seconds": 0.06,
+  "datum": "94e84c145ae11cd0",
+  "habit": "3cd86f9162b99d43",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_len",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound)",
+  "seconds": 0.06,
+  "datum": "94e84c145ae11cd0",
+  "habit": "3cd86f9162b99d43",
+  "failures": []
+ }
+]

@@ -1,0 +1,26 @@
+[
+ {
+  "module": "fanout",
+  "claim": "law_fanout_empty",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.08,
+  "datum": "d8fb9ca01d007b87",
+  "habit": "a8562b5dc3f8a1db",
+  "failures": []
+ },
+ {
+  "module": "fanout",
+  "claim": "law_fanout_too_many",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.08,
+  "datum": "d8fb9ca01d007b87",
+  "habit": "a8562b5dc3f8a1db",
+  "failures": []
+ }
+]

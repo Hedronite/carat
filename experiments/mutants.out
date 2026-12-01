@@ -1,0 +1,32 @@
+== take: drop the empty check
+   refuted  ratelimit.law_take_spends_one  (0.22s)  ratelimit_take.overflow.2: line 26 arithmetic overflow on unsigned - in b->_tokens - (unsigned int)1 | law_take_spends_one.overflow.1: line 66 arithmet
+   refuted  ratelimit.law_refusal_means_empty  (0.11s)  ratelimit_take.overflow.2: line 26 arithmetic overflow on unsigned - in b->_tokens - (unsigned int)1
+   refuted  ratelimit.law_take_frame  (0.1s)  ratelimit_take.overflow.2: line 26 arithmetic overflow on unsigned - in b->_tokens - (unsigned int)1
+   refuted  ratelimit.ratelimit_invariant:preserve  (0.1s)  carat_harness.assertion.1: line 5 ratelimit_invariant after ratelimit_take | ratelimit_take.overflow.2: line 26 arithmetic overflow on unsigned 
+   refuted  ratelimit.ratelimit_take  (0.1s)  ratelimit_take.overflow.2: line 26 arithmetic overflow on unsigned - in b->_tokens - (unsigned int)1
+== take: refill past capacity
+   refuted  ratelimit.ratelimit_invariant:preserve  (0.11s)  carat_harness.assertion.1: line 5 ratelimit_invariant after ratelimit_take
+== take: advance last past now
+   refuted  ratelimit.law_take_spends_one  (0.2s)  ratelimit_take.overflow.2: line 24 arithmetic overflow on unsigned + in secs + (unsigned long int)1 | carat_add_secs.overflow.1: line 94 arithmetic overf
+   refuted  ratelimit.law_refusal_means_empty  (0.11s)  ratelimit_take.overflow.2: line 24 arithmetic overflow on unsigned + in secs + (unsigned long int)1 | carat_add_secs.overflow.1: line 94 arithmetic 
+   refuted  ratelimit.law_refills_after_idle  (0.21s)  ratelimit_take.overflow.2: line 24 arithmetic overflow on unsigned + in secs + (unsigned long int)1 | carat_add_secs.overflow.1: line 94 arithmetic o
+   refuted  ratelimit.law_take_frame  (0.09s)  ratelimit_take.overflow.2: line 24 arithmetic overflow on unsigned + in secs + (unsigned long int)1 | carat_add_secs.overflow.1: line 94 arithmetic overflow 
+   refuted  ratelimit.ratelimit_invariant:preserve  (0.11s)  ratelimit_take.overflow.2: line 24 arithmetic overflow on unsigned + in secs + (unsigned long int)1 | carat_add_secs.overflow.1: line 94 arithm
+   refuted  ratelimit.ratelimit_take  (0.1s)  ratelimit_take.overflow.2: line 24 arithmetic overflow on unsigned + in secs + (unsigned long int)1 | carat_add_secs.overflow.1: line 94 arithmetic overflow o
+== new: accept zero refill
+   refuted  ratelimit.ratelimit_invariant:establish  (0.07s)  carat_harness.assertion.1: line 5 ratelimit_invariant after ratelimit_new
+== new: start one short
+   refuted  ratelimit.law_new_is_full  (0.06s)  carat_harness.assertion.1: line 7 law_new_is_full
+== take: frame violation (writes refill)
+   refuted  ratelimit.law_take_frame  (0.1s)  carat_harness.assertion.1: line 6 law_take_frame
+== port: read one past the end
+   refuted  port.law_port_roundtrip  (5.23s)  carat_harness.assertion.1: line 5 law_port_roundtrip | port_parse.pointer_dereference.11: line 10 dereference failure: pointer outside object bounds in raw._b
+   refuted  port.port_parse  (27.66s)  port_parse.pointer_dereference.11: line 10 dereference failure: pointer outside object bounds in raw._bytes[(signed long int)i]
+== port: allow 9 digits (equivalent: no law fixes the error code)
+   SURVIVED: no claim refuted
+== port: allow 10 digits (u32 overflow)
+   refuted  port.port_parse  (30.89s)  port_parse.overflow.2: line 12 arithmetic overflow on unsigned * in v * (unsigned int)10 | port_parse.overflow.5: line 12 arithmetic overflow on unsigned + in v * (
+== port: drop the range check
+   refuted  port.port_parse  (28.21s)  port_parse.overflow.7: line 15 arithmetic overflow on unsigned to unsigned type conversion in (uint16_t)v
+
+killed 9 of 10 mutants

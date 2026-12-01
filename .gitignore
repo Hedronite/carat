@@ -1,0 +1,9 @@
+# Build outputs (make, ctops, prove and spec drivers): all regenerable.
+build/
+*.dSYM/
+# Cold-start runs link the live runtime and headers into each run directory;
+# the links are machine-specific. Agent replies and modules are kept.
+cold/runs/*/*/*/include
+cold/runs/*/*/*/src
+cold/runs/*/*/*/tests
+cold/runs/*/*/*/build

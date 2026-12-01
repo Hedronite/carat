@@ -1,0 +1,8 @@
+# C-TOPS hygiene: one canonical layout, so formatting is never information.
+BasedOnStyle: LLVM
+ColumnLimit: 100
+IndentWidth: 2
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+SortIncludes: false

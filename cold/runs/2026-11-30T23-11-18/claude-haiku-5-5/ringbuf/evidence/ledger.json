@@ -1,0 +1,70 @@
+[
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_invariant:establish",
+  "kind": "invariant",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound)",
+  "seconds": 0.13,
+  "datum": "22e46f51d3ffdd2d",
+  "habit": "d6a5c49c852c0124",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_invariant:preserve",
+  "kind": "invariant",
+  "grade": "refuted",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound)",
+  "seconds": 0.11,
+  "datum": "22e46f51d3ffdd2d",
+  "habit": "d6a5c49c852c0124",
+  "failures": [
+   "ringbuf_pop.array_bounds.1: line 25 array._slot dynamic object upper bound in r->_slot[(signed long int)r->_head]",
+   "ringbuf_pop.overflow.1: line 25 arithmetic overflow on unsigned to signed type conversion in (signed long int)r->_head",
+   "ringbuf_pop.overflow.2: line 26 arithmetic overflow on unsigned + in r->_head + (unsigned long int)1",
+   "ringbuf_push.overflow.1: line 12 arithmetic overflow on unsigned + in r->_head + r->_len"
+  ]
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_push",
+  "kind": "total",
+  "grade": "refuted",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound)",
+  "seconds": 0.09,
+  "datum": "22e46f51d3ffdd2d",
+  "habit": "d6a5c49c852c0124",
+  "failures": [
+   "ringbuf_push.overflow.1: line 12 arithmetic overflow on unsigned + in r->_head + r->_len",
+   "ringbuf_push.array_bounds.1: line 16 array._slot dynamic object upper bound in r->_slot[(signed long int)tail]",
+   "ringbuf_push.overflow.3: line 16 arithmetic overflow on unsigned to signed type conversion in (signed long int)tail"
+  ]
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_pop",
+  "kind": "total",
+  "grade": "refuted",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound)",
+  "seconds": 0.09,
+  "datum": "22e46f51d3ffdd2d",
+  "habit": "d6a5c49c852c0124",
+  "failures": [
+   "ringbuf_pop.array_bounds.1: line 25 array._slot dynamic object upper bound in r->_slot[(signed long int)r->_head]",
+   "ringbuf_pop.overflow.1: line 25 arithmetic overflow on unsigned to signed type conversion in (signed long int)r->_head",
+   "ringbuf_pop.overflow.2: line 26 arithmetic overflow on unsigned + in r->_head + (unsigned long int)1"
+  ]
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_len",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound)",
+  "seconds": 0.07,
+  "datum": "22e46f51d3ffdd2d",
+  "habit": "d6a5c49c852c0124",
+  "failures": []
+ }
+]

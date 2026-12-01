@@ -1,0 +1,14 @@
+[
+ {
+  "module": "sumsq",
+  "claim": "law_sumsq_empty",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.08,
+  "datum": "987915c07b1643fc",
+  "habit": "215bd2e63460ffaf",
+  "failures": []
+ }
+]

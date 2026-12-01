@@ -1,0 +1,6 @@
+# Modules that run work: concurrency, capabilities, a process lifetime.
+class: binary-service
+coverage: { line_min_pct: 80 }
+crap: { cap: 10 }
+mutation: { unexplained_survivors_max: 0 }
+required: [hygiene, build, tests, coverage, crap, mutation, memory, parity, thread, evidence, laws]

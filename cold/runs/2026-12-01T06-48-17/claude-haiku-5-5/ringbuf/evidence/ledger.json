@@ -1,0 +1,57 @@
+[
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_invariant:establish",
+  "kind": "invariant",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.13,
+  "datum": "0bad2033b972a244",
+  "habit": "1b8e074004f070dc",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_invariant:preserve",
+  "kind": "invariant",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.2,
+  "datum": "0bad2033b972a244",
+  "habit": "1b8e074004f070dc",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_push",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.16,
+  "datum": "0bad2033b972a244",
+  "habit": "1b8e074004f070dc",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_pop",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.13,
+  "datum": "0bad2033b972a244",
+  "habit": "1b8e074004f070dc",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_len",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.14,
+  "datum": "0bad2033b972a244",
+  "habit": "1b8e074004f070dc",
+  "failures": []
+ }
+]

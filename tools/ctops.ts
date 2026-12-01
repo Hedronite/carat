@@ -1,0 +1,582 @@
+#!/usr/bin/env bun
+// ctops: the C-TOPS gate (Testing and Optimization Protocol Suite for C).
+//
+//   bun tools/ctops.ts gate [--max-tier N] [--json] [--fail-fast]
+//   bun tools/ctops.ts baseline          write c-tops-baseline.json (ratchet)
+//
+// Layer order follows Go-TOPS §3.1; the laws layer runs last. A layer that was
+// not evaluated is never reported as a pass. Spec: tops/C-TOPS.md.
+
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+
+const ROOT = resolve(import.meta.dir, "..");
+process.chdir(ROOT);
+const OUT = "build/ctops";
+// macOS paths are case-insensitive: strip the root without regard to case.
+const rel = (f: string) => (f.toLowerCase().startsWith(`${ROOT.toLowerCase()}/`) ? f.slice(ROOT.length + 1) : f);
+const STD = "-std=c23";
+const INC = ["-Iinclude", "-Iexamples", "-Itests"];
+const WARN = "-Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion -Wdouble-promotion -Wformat=2 -Wundef -Wstrict-prototypes -Wmissing-prototypes -Wswitch-enum -Wvla".split(" ");
+const GUARDS = ["-fsanitize=signed-integer-overflow,unsigned-integer-overflow,shift,integer-divide-by-zero,bounds,implicit-integer-truncation,pointer-overflow", "-fsanitize-trap=all"];
+const TEST_WARN = ["-Wall", "-Wextra", "-Werror"];
+
+type Outcome = "pass" | "fail" | "skip" | "not-run" | "not-reached" | "vacuous" | "tool-missing";
+type Verdict = "allow" | "ack" | "held" | "refuse" | "not-evaluated";
+type Layer = { id: string; tier: number; outcome: Outcome; detail: string; metrics?: any; ms?: number };
+type Law = { id: string; condition: string; title: string; reader: string; ref: string[]; severity: "hard" | "soft" | "advice" };
+
+const cfg: any = Bun.YAML.parse(readFileSync("c-tops.yaml", "utf8"));
+const LAWS: Law[] = (Bun.YAML.parse(readFileSync("tops/laws.yaml", "utf8")) as any).laws;
+const profiles: Record<string, any> = {};
+for (const f of readdirSync("tops/profiles")) {
+  const p: any = Bun.YAML.parse(readFileSync(join("tops/profiles", f), "utf8"));
+  profiles[p.class] = p;
+}
+const modules: { file: string; class: string; name: string }[] = cfg.modules.map((m: any) => ({ ...m, name: basename(m.file, ".c") }));
+const prodFiles = modules.map((m) => m.file);
+const testOf = (m: { name: string }) => `tests/${m.name}_test.c`;
+const required = (layer: string) => modules.some((m) => profiles[m.class]?.required?.includes(layer));
+
+const args = process.argv.slice(2);
+const cmd = args[0] ?? "gate";
+const maxTier = Number(args[args.indexOf("--max-tier") + 1] ?? 1) || (args.includes("--max-tier") ? 0 : 1);
+const json = args.includes("--json");
+const failFast = args.includes("--fail-fast");
+
+// ---------------------------------------------------------------- shell
+function sh(cmdline: string[], opts: { env?: Record<string, string>; timeout?: number } = {}) {
+  const p = Bun.spawnSync(cmdline, { stdout: "pipe", stderr: "pipe", env: { ...process.env, ...opts.env }, timeout: opts.timeout });
+  return { code: p.exitCode ?? (p.signalCode ? 128 : 1), out: p.stdout.toString(), err: p.stderr.toString(), killed: !!p.signalCode };
+}
+async function shAsync(cmdline: string[], timeout = 20000) {
+  const p = Bun.spawn(cmdline, { stdout: "pipe", stderr: "pipe", timeout });
+  const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+  const code = await p.exited;
+  return { code, out, err };
+}
+const which = (t: string) => sh(["sh", "-c", `command -v ${t}`]).code === 0;
+const head = (s: string, n = 12) => s.split("\n").filter(Boolean).slice(0, n).join("\n");
+
+// ---------------------------------------------------------------- state shared across layers
+const layers: Layer[] = [];
+const S: {
+  bins: Record<string, string>; testOut: Record<string, { code: number; out: string }>; profdata?: string;
+  lineHits?: Map<string, Map<number, number>>; funcCov?: Map<string, number>; lawsDiags?: any[];
+  buildErr: string; testErr: string; threadErr: string; memFindings: { checker: string; text: string }[];
+  mutants: any[];
+} = { bins: {}, testOut: {}, buildErr: "", testErr: "", threadErr: "", memFindings: [], mutants: [] };
+const outcomeOf = (id: string) => layers.find((l) => l.id === id)?.outcome;
+
+function expired(d?: string) { return !!d && new Date(d) < new Date(); }
+
+async function layer(id: string, tier: number, needs: string[], body: () => Promise<Omit<Layer, "id" | "tier">> | Omit<Layer, "id" | "tier">) {
+  const t0 = performance.now();
+  const off = cfg.layers?.[id];
+  let res: Omit<Layer, "id" | "tier">;
+  if (tier > maxTier) res = { outcome: "skip", detail: `tier ${tier} is above --max-tier ${maxTier}` };
+  else if (off && off.enabled === false && off.reason && !expired(off.expires)) res = { outcome: "skip", detail: `disabled: ${off.reason} (until ${off.expires})` };
+  else if (!required(id) && id !== "laws") res = { outcome: "skip", detail: "no module's class requires it" };
+  else if (failFast && layers.some((l) => l.outcome === "fail")) res = { outcome: "not-reached", detail: "--fail-fast after an earlier failure" };
+  else if (needs.some((n) => outcomeOf(n) !== "pass")) res = { outcome: "not-reached", detail: `needs ${needs.join(", ")} to pass` };
+  else res = await body();
+  const l: Layer = { id, tier, ...res, ms: Math.round(performance.now() - t0) };
+  layers.push(l);
+  if (!json) console.log(`${l.outcome.padEnd(12)} ${id.padEnd(9)} ${String(l.ms).padStart(6)} ms  ${l.detail.split("\n")[0]}`);
+}
+
+// ---------------------------------------------------------------- 1. hygiene
+async function hygiene() {
+  const v = sh(["clang", "--version"]).out.split("\n")[0] ?? "";
+  if (!v.includes(cfg.toolchain.pin)) return { outcome: "fail" as Outcome, detail: `toolchain: '${v}' is not the pinned '${cfg.toolchain.pin}'` };
+  for (const f of prodFiles) if (!existsSync(f)) return { outcome: "fail" as Outcome, detail: `c-tops.yaml names ${f}, which does not exist` };
+  if (!which("clang-format")) return { outcome: "tool-missing" as Outcome, detail: "clang-format not found (brew install clang-format)" };
+  const files = ["examples", "src", "include", "tests"].flatMap((d) => readdirSync(d).filter((f) => /\.[ch]$/.test(f)).map((f) => join(d, f)));
+  const r = sh(["clang-format", "--dry-run", "--Werror", ...files]);
+  if (r.code !== 0) {
+    const bad = [...new Set([...r.err.matchAll(/^([^:\s]+\.[ch]):\d+/gm)].map((m) => m[1]))];
+    return { outcome: "fail" as Outcome, detail: `not in canonical format: ${bad.join(", ")} (run clang-format -i)` };
+  }
+  return { outcome: "pass" as Outcome, detail: `${v}; ${files.length} files in canonical format` };
+}
+
+// ---------------------------------------------------------------- 2. build (C-25: the pinned flags are the build)
+async function build() {
+  mkdirSync(`${OUT}/obj`, { recursive: true });
+  const failures: string[] = [];
+  for (const f of [...prodFiles, "examples/main.c"]) {
+    const r = sh(["clang", STD, ...WARN, ...GUARDS, ...INC, "-O2", "-fno-strict-aliasing", "-c", f, "-o", `${OUT}/obj/${basename(f, ".c")}.o`]);
+    if (r.code !== 0) { failures.push(`${f}:\n${head(r.err, 6)}`); S.buildErr += r.err; }
+  }
+  return failures.length ? { outcome: "fail" as Outcome, detail: `${failures.length} file(s) do not build with the pinned flags\n${failures.join("\n")}` }
+    : { outcome: "pass" as Outcome, detail: `${prodFiles.length + 1} files build at -O2 with -Werror and every integer guard` };
+}
+
+// ---------------------------------------------------------------- 3. tests: one run feeds coverage, CRAP and mutation
+function buildTest(m: { name: string }, flags: string[], out: string, moduleOverride?: [string, string]) {
+  const srcs = prodFiles.map((f) => (moduleOverride && f === moduleOverride[0] ? moduleOverride[1] : f));
+  return sh(["clang", STD, ...TEST_WARN, ...INC, ...flags, testOf(m), ...srcs, "-o", out, "-lpthread"]);
+}
+async function tests() {
+  rmSync(`${OUT}/prof`, { recursive: true, force: true });
+  mkdirSync(`${OUT}/prof`, { recursive: true });
+  mkdirSync(`${OUT}/bin`, { recursive: true });
+  const missing = modules.filter((m) => !existsSync(testOf(m))).map((m) => m.file);
+  const results: string[] = [];
+  let ran = 0;
+  for (const m of modules) {
+    if (!existsSync(testOf(m))) continue;
+    const bin = `${OUT}/bin/${m.name}.cov`;
+    const b = buildTest(m, ["-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"], bin);
+    if (b.code !== 0) { results.push(`${m.name}: test does not build\n${head(b.err, 5)}`); continue; }
+    S.bins[m.name] = bin;
+    const r = sh([bin], { env: { LLVM_PROFILE_FILE: `${OUT}/prof/${m.name}.profraw` }, timeout: 120000 });
+    ran++;
+    S.testOut[m.name] = { code: r.code, out: r.out };
+    S.testErr += r.err;
+    if (r.code !== 0) results.push(`${m.name}: exit ${r.code}\n${head(r.err + r.out, 8)}`);
+  }
+  if (ran === 0) return { outcome: "fail" as Outcome, detail: "no test ran (an empty test run is a failure)" };
+  if (missing.length) results.push(`no test for: ${missing.join(", ")}`);
+  return results.length ? { outcome: "fail" as Outcome, detail: results.join("\n") }
+    : { outcome: "pass" as Outcome, detail: `${ran} test binaries passed under ASan + UBSan (no recovery)`, metrics: { ran } };
+}
+
+// ---------------------------------------------------------------- 4. coverage
+async function coverage() {
+  const raws = readdirSync(`${OUT}/prof`).filter((f) => f.endsWith(".profraw")).map((f) => `${OUT}/prof/${f}`);
+  if (!raws.length) return { outcome: "fail" as Outcome, detail: "no coverage profile (an empty profile is a failure)" };
+  S.profdata = `${OUT}/merged.profdata`;
+  const mg = sh(["xcrun", "llvm-profdata", "merge", "-sparse", ...raws, "-o", S.profdata]);
+  if (mg.code !== 0) return { outcome: "tool-missing" as Outcome, detail: `llvm-profdata: ${head(mg.err, 3)}` };
+  const bins = Object.values(S.bins);
+  const objs = bins.flatMap((b, i) => (i === 0 ? [b] : ["-object", b]));
+  const lcov = sh(["xcrun", "llvm-cov", "export", "-format=lcov", `-instr-profile=${S.profdata}`, ...objs]).out;
+  S.lineHits = new Map();
+  let cur = "";
+  for (const line of lcov.split("\n")) {
+    if (line.startsWith("SF:")) { cur = rel(line.slice(3)); if (!S.lineHits.has(cur)) S.lineHits.set(cur, new Map()); }
+    else if (line.startsWith("DA:")) {
+      const [ln, n] = line.slice(3).split(",").map(Number);
+      const mp = S.lineHits.get(cur)!;
+      mp.set(ln!, Math.max(mp.get(ln!) ?? 0, n!));
+    }
+  }
+  const exp = JSON.parse(sh(["xcrun", "llvm-cov", "export", "-format=text", "-skip-expansions", `-instr-profile=${S.profdata}`, ...objs]).out);
+  // function coverage = union of covered code regions across every test binary
+  const regions = new Map<string, Map<string, boolean>>();
+  for (const d of exp.data) for (const fn of d.functions) {
+    const file = rel(fn.filenames[0] as string);
+    const name = (fn.name as string).includes(":") ? fn.name.split(":").pop() : fn.name;
+    const k = `${file}::${name}`;
+    const mp = regions.get(k) ?? new Map<string, boolean>();
+    for (const r of fn.regions) if (r[7] === 0 && r[5] === 0) { const rk = r.slice(0, 4).join(","); mp.set(rk, (mp.get(rk) ?? false) || r[4] > 0); }
+    regions.set(k, mp);
+  }
+  S.funcCov = new Map([...regions].map(([k, mp]) => [k, mp.size ? [...mp.values()].filter(Boolean).length / mp.size : 1]));
+  const rows: string[] = [];
+  const per: Record<string, number> = {};
+  for (const m of modules) {
+    const hits = S.lineHits.get(m.file);
+    if (!hits || hits.size === 0) { rows.push(`${m.file}: no coverage data`); per[m.file] = 0; continue; }
+    const pct = (100 * [...hits.values()].filter((n) => n > 0).length) / hits.size;
+    per[m.file] = Number(pct.toFixed(1));
+    const floor = profiles[m.class].coverage.line_min_pct;
+    if (pct < floor) rows.push(`${m.file}: ${pct.toFixed(1)}% lines < ${floor}% (${m.class})`);
+  }
+  return rows.length ? { outcome: "fail" as Outcome, detail: rows.join("\n"), metrics: per }
+    : { outcome: "pass" as Outcome, detail: `every module at or above its class floor (lowest ${Math.min(...Object.values(per)).toFixed(1)}%)`, metrics: per };
+}
+
+// ---------------------------------------------------------------- 5. CRAP
+// comp(f) = 1 + if + for + while + do + case + ?: + && + || ; an `if (…) goto
+// label;` with no else weighs 0 (single-exit cleanup is the cure C-POIRE asks
+// for and must not be charged for: Go-TOPS's error-guard discount, in C).
+function complexity(file: string): Map<string, { comp: number; line: number }> {
+  const ast = JSON.parse(sh(["clang", STD, ...INC, "-fsyntax-only", "-Xclang", "-ast-dump=json", file]).out);
+  const out = new Map<string, { comp: number; line: number }>();
+  let last = file, line = 0;
+  const touch = (loc: any) => {
+    if (!loc || typeof loc !== "object") return;
+    for (const k of ["spellingLoc", "expansionLoc"]) touch(loc[k]);
+    if (typeof loc.file === "string") last = loc.file;
+    if (typeof loc.line === "number") line = loc.line;
+  };
+  const isGotoGuard = (n: any) => n.kind === "IfStmt" && !n.hasElse && (() => {
+    const then = n.inner?.[n.inner.length - 1];
+    return then?.kind === "GotoStmt" || (then?.kind === "CompoundStmt" && then.inner?.length === 1 && then.inner[0].kind === "GotoStmt");
+  })();
+  const count = (n: any): number => {
+    if (!n || typeof n !== "object") return 0;
+    let c = 0;
+    if (["IfStmt", "ForStmt", "WhileStmt", "DoStmt", "CaseStmt", "ConditionalOperator"].includes(n.kind) && !isGotoGuard(n)) c++;
+    if (n.kind === "BinaryOperator" && (n.opcode === "&&" || n.opcode === "||")) c++;
+    return c + (n.inner ?? []).reduce((s: number, ch: any) => s + count(ch), 0);
+  };
+  const walk = (n: any) => {
+    if (!n || typeof n !== "object") return;
+    touch(n.loc); touch(n.range?.begin);
+    if (n.kind === "FunctionDecl" && n.inner?.some((c: any) => c.kind === "CompoundStmt") && last === file) {
+      out.set(n.name, { comp: 1 + count(n.inner.find((c: any) => c.kind === "CompoundStmt")), line });
+      touch(n.range?.end);
+      return;
+    }
+    for (const c of n.inner ?? []) walk(c);
+  };
+  walk(ast);
+  return out;
+}
+async function crap() {
+  const over: string[] = [];
+  const all: any[] = [];
+  for (const m of modules) {
+    const cap = profiles[m.class].crap.cap;
+    for (const [fn, { comp, line }] of complexity(m.file)) {
+      const cov = S.funcCov?.get(`${m.file}::${fn}`) ?? 0;
+      const score = comp * comp * (1 - cov) ** 3 + comp;
+      all.push({ file: m.file, fn, line, comp, cov: Number(cov.toFixed(3)), crap: Number(score.toFixed(2)), cap });
+      if (score > cap) over.push(`${m.file}:${line} ${fn}: CRAP ${score.toFixed(1)} > ${cap} (comp ${comp}, cov ${(cov * 100).toFixed(0)}%)`);
+    }
+  }
+  if (!all.length) return { outcome: "fail" as Outcome, detail: "no function scored (an empty CRAP report is a failure)" };
+  const worst = all.reduce((a, b) => (b.crap > a.crap ? b : a));
+  return over.length ? { outcome: "fail" as Outcome, detail: over.join("\n"), metrics: { functions: all } }
+    : { outcome: "pass" as Outcome, detail: `${all.length} functions under their caps; worst ${worst.fn} at ${worst.crap} (cap ${worst.cap})`, metrics: { functions: all } };
+}
+
+// ---------------------------------------------------------------- 6. mutation (Go-TOPS §6.4 mutator set)
+type Mutant = { file: string; line: number; col: number; mutator: string; from: string; to: string };
+function bodyLines(file: string): Map<number, number> {
+  const ast = JSON.parse(sh(["clang", STD, ...INC, "-fsyntax-only", "-Xclang", "-ast-dump=json", file]).out);
+  const lines = new Map<number, number>(); /* line -> first mutable column */
+  let last = file, line = 0, col = 0;
+  const pos = (loc: any) => {
+    if (!loc || typeof loc !== "object") return line;
+    if (loc.expansionLoc) return pos(loc.expansionLoc);
+    if (typeof loc.file === "string") last = loc.file;
+    if (typeof loc.line === "number") line = loc.line;
+    if (typeof loc.col === "number") col = loc.col;
+    return line;
+  };
+  const walk = (n: any) => {
+    if (!n || typeof n !== "object") return;
+    pos(n.loc); pos(n.range?.begin);
+    const body = n.kind === "FunctionDecl" ? n.inner?.find((c: any) => c.kind === "CompoundStmt") : undefined;
+    if (body && last === file) {
+      const a = pos(body.range.begin), ac = col, b = pos(body.range.end);
+      for (let i = a; i <= b; i++) lines.set(i, i === a ? ac : 0);
+    }
+    for (const c of n.inner ?? []) walk(c);
+  };
+  walk(ast);
+  return lines;
+}
+function mutantsOf(file: string, scope: Map<number, number>): Mutant[] {
+  const src = readFileSync(file, "utf8").split("\n");
+  const out: Mutant[] = [];
+  const binary = (s: string, i: number, len: number) => {
+    const prev = s.slice(0, i).trimEnd().at(-1) ?? "";
+    const next = s.slice(i + len).trimStart()[0] ?? "";
+    return /[\w)\]]/.test(prev) && /[\w(\-+!~'"]/.test(next);
+  };
+  for (const [ln, fromCol] of scope) {
+    const raw = src[ln - 1];
+    if (raw === undefined || /^\s*#/.test(raw)) continue;
+    // blank out comments, strings and chars so their bytes are never mutated
+    const s = raw.replace(/\/\*.*?\*\//g, (m) => " ".repeat(m.length)).replace(/\/\/.*$/, (m) => " ".repeat(m.length))
+      .replace(/"(\\.|[^"\\])*"/g, (m) => " ".repeat(m.length)).replace(/'(\\.|[^'\\])*'/g, (m) => " ".repeat(m.length));
+    const add = (i: number, from: string, to: string, mutator: string) => out.push({ file, line: ln, col: i, mutator, from, to });
+    for (let i = fromCol; i < s.length; i++) {
+      const two = s.slice(i, i + 2), one = s[i]!, prevc = s[i - 1] ?? "", next2 = s[i + 2] ?? "";
+      if (two === "&&" || two === "||") { add(i, two, two === "&&" ? "||" : "&&", "INVERT_LOGICAL"); i++; continue; }
+      if (two === "++" || two === "--") { add(i, two, two === "++" ? "--" : "++", "INCREMENT_DECREMENT"); i++; continue; }
+      if (two === "==" || two === "!=") { add(i, two, two === "==" ? "!=" : "==", "CONDITIONALS_NEGATION"); i++; continue; }
+      if ((two === "<=" || two === ">=") && next2 !== "=" && prevc !== "<" && prevc !== ">") {
+        add(i, two, two[0]!, "CONDITIONALS_BOUNDARY"); add(i, two, two === "<=" ? ">" : "<", "CONDITIONALS_NEGATION"); i++; continue;
+      }
+      if (two === "->" || two === "<<" || two === ">>" || /^[+\-*/%&|^]=$/.test(two)) { i++; continue; }
+      if ((one === "<" || one === ">") && binary(s, i, 1)) {
+        add(i, one, `${one}=`, "CONDITIONALS_BOUNDARY"); add(i, one, one === "<" ? ">=" : "<=", "CONDITIONALS_NEGATION"); continue;
+      }
+      if ("+-*/%".includes(one) && binary(s, i, 1)) {
+        const to = { "+": "-", "-": "+", "*": "/", "/": "*", "%": "*" }[one]!;
+        add(i, one, to, "ARITHMETIC_BASE");
+      }
+    }
+  }
+  return out;
+}
+async function mutation() {
+  const all = cfg.mutation?.scope === "all";
+  const gitBase = !all && sh(["git", "rev-parse", "--verify", "HEAD"]).code === 0;
+  const scopeNote = all ? "scope: all (every line in a function body)" : gitBase ? "lines changed against HEAD" : "no merge base (no commits): every line in a function body";
+  const acks: any[] = cfg.mutation?.acks ?? [];
+  const results: any[] = [];
+  const pool: (() => Promise<void>)[] = [];
+  for (const m of modules) {
+    if (!existsSync(testOf(m))) continue;
+    let scope = bodyLines(m.file);
+    if (gitBase) {
+      const diff = sh(["git", "diff", "-U0", "HEAD", "--", m.file]).out;
+      const changed = new Set<number>();
+      for (const h of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm))
+        for (let i = 0; i < Number(h[2] ?? 1); i++) changed.add(Number(h[1]) + i);
+      scope = new Map([...scope].filter(([l]) => changed.has(l)));
+    }
+    const hits = S.lineHits?.get(m.file) ?? new Map();
+    const base = `${OUT}/mut/${m.name}`;
+    rmSync(base, { recursive: true, force: true });
+    mkdirSync(base, { recursive: true });
+    // the unmutated binary must pass before (and after) the mutants
+    const ub = buildTest(m, ["-O0", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"], `${base}/unmutated`);
+    if (ub.code !== 0 || sh([`${base}/unmutated`], { timeout: 60000 }).code !== 0)
+      return { outcome: "fail" as Outcome, detail: `${m.name}: the unmutated test does not pass under the guards` };
+    const src = readFileSync(m.file, "utf8").split("\n");
+    mutantsOf(m.file, scope).forEach((mu, k) => {
+      if (!(hits.get(mu.line) > 0)) { results.push({ ...mu, status: "not-covered" }); return; }
+      pool.push(async () => {
+        const lines = [...src];
+        const l = lines[mu.line - 1]!;
+        lines[mu.line - 1] = l.slice(0, mu.col) + mu.to + l.slice(mu.col + mu.from.length);
+        const dir = `${base}/m${k}`;
+        mkdirSync(dir, { recursive: true });
+        const mf = `${dir}/${basename(m.file)}`;
+        writeFileSync(mf, lines.join("\n"));
+        const srcs = prodFiles.map((f) => (f === m.file ? mf : f));
+        const b = await shAsync(["clang", STD, ...INC, "-O0", "-w", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", testOf(m), ...srcs, "-o", `${dir}/t`, "-lpthread"]);
+        if (b.code !== 0) { results.push({ ...mu, status: "not-viable" }); return; }
+        const r = await shAsync([`${dir}/t`], 20000);
+        results.push({ ...mu, status: r.code === 0 ? "survived" : "killed" });
+        rmSync(dir, { recursive: true, force: true });
+      });
+    });
+  }
+  const workers = 8;
+  let next = 0;
+  await Promise.all(Array.from({ length: workers }, async () => { while (next < pool.length) await pool[next++]!(); }));
+  for (const m of modules) if (existsSync(`${OUT}/mut/${m.name}/unmutated`) && sh([`${OUT}/mut/${m.name}/unmutated`], { timeout: 60000 }).code !== 0)
+    return { outcome: "fail" as Outcome, detail: `${m.name}: the unmutated test fails after the mutants ran` };
+  S.mutants = results;
+  if (!results.length) return { outcome: "vacuous" as Outcome, detail: `no mutant in scope (${scopeNote})` };
+  const isAcked = (r: any) => acks.some((a) => a.file === r.file && a.line === r.line && a.mutator === r.mutator && !expired(a.expires));
+  const survivors = results.filter((r) => (r.status === "survived" || r.status === "not-covered") && !isAcked(r));
+  const count = (s: string) => results.filter((r) => r.status === s).length;
+  const summary = `${results.length} mutants (${scopeNote}): ${count("killed")} killed, ${count("survived")} survived, ${count("not-covered")} not covered, ${count("not-viable")} not viable, ${results.filter(isAcked).length} acknowledged`;
+  const max = Math.min(...modules.map((m) => profiles[m.class].mutation.unexplained_survivors_max));
+  const list = survivors.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line).map((r) => `${r.file}:${r.line} ${r.mutator} '${r.from}'→'${r.to}' (${r.status})`);
+  return survivors.length > max ? { outcome: "fail" as Outcome, detail: `${summary}\nunexplained:\n${list.join("\n")}`, metrics: { results } }
+    : { outcome: "pass" as Outcome, detail: summary, metrics: { results } };
+}
+
+// ---------------------------------------------------------------- 6b. spec (law mutation)
+// Every viable mutant, killed or not, meets the laws: CBMC checks whether a
+// law, invariant or totality claim fails on it, and if none does, whether a
+// public function now behaves differently (original and mutant side by side).
+// A difference with every claim holding is a spec gap: a promise nobody wrote.
+async function spec() {
+  const acks: any[] = cfg.spec?.acks ?? [];
+  const isAcked = (r: any) => acks.some((a) => a.file === r.file && a.line === r.line && a.mutator === r.mutator && !expired(a.expires));
+  const base = `${OUT}/spec`;
+  rmSync(base, { recursive: true, force: true });
+  rmSync("build/spec", { recursive: true, force: true });
+  const viable = S.mutants.filter((r) => r.status !== "not-viable");
+  // Verdicts are cached against everything they depend on: the checker, every
+  // datum, and the module's habit. Unchanged modules are not re-checked.
+  const cachePath = "evidence/spec.json";
+  const cache: Record<string, { key: string; verdicts: any[] }> = existsSync(cachePath) ? JSON.parse(readFileSync(cachePath, "utf8")) : {};
+  const headers = ["include", "examples"].flatMap((d) => readdirSync(d).filter((f) => f.endsWith(".h")).sort().map((f) => readFileSync(join(d, f), "utf8")));
+  const keyOf = (file: string) => createHash("sha256").update(readFileSync("tools/carat.ts", "utf8")).update(headers.join("\0")).update(readFileSync(file, "utf8")).digest("hex").slice(0, 16);
+  const idOf = (r: any) => `${r.line}:${r.col}:${r.mutator}:${r.to}`;
+  const reused: any[] = [];
+  const jobs: any[] = [];
+  viable.forEach((mu, k) => {
+    const hit = cache[mu.file]?.key === keyOf(mu.file) ? cache[mu.file]!.verdicts.find((v) => idOf(v) === idOf(mu)) : undefined;
+    if (hit) { reused.push({ ...mu, ...hit, cached: true }); return; }
+    const mod = basename(mu.file, ".c");
+    const lines = readFileSync(mu.file, "utf8").split("\n");
+    const l = lines[mu.line - 1]!;
+    lines[mu.line - 1] = l.slice(0, mu.col) + mu.to + l.slice(mu.col + mu.from.length);
+    const dir = `${base}/m${k}`;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(`${dir}/${basename(mu.file)}`, lines.join("\n"));
+    jobs.push({ module: mod, file: `${dir}/${basename(mu.file)}`, line: mu.line, k });
+  });
+  if (!jobs.length && !reused.length) return { outcome: "vacuous" as Outcome, detail: "no viable mutant to check against the laws" };
+  const shards = 8;
+  const outs = await Promise.all(Array.from({ length: shards }, async (_, i) => {
+    const mine = jobs.filter((_, j) => j % shards === i);
+    if (!mine.length) return [];
+    writeFileSync(`${base}/shard${i}.json`, JSON.stringify(mine));
+    const r = await shAsync(["bun", "tools/carat.ts", "spec", `${base}/shard${i}.json`], 3_600_000);
+    return r.out.split("\n").filter((x) => x.startsWith("{")).map((x) => JSON.parse(x));
+  }));
+  const fresh = outs.flat().map((v: any) => { const mu = viable[jobs.find((j) => j.file === v.file)!.k]; return { ...mu, ...v, file: mu.file }; });
+  if (fresh.length !== jobs.length) return { outcome: "fail" as Outcome, detail: `${jobs.length - fresh.length} mutant(s) got no verdict from carat spec` };
+  const verdicts = [...reused, ...fresh];
+  for (const file of new Set(verdicts.map((v) => v.file)))
+    cache[file] = { key: keyOf(file), verdicts: verdicts.filter((v) => v.file === file).map(({ cached, status, ...v }) => v) };
+  writeFileSync(cachePath, JSON.stringify(cache, null, 1) + "\n");
+  const count = (x: string) => verdicts.filter((v) => v.verdict === x).length;
+  const gaps = verdicts.filter((v) => v.verdict === "gap" && !isAcked(v));
+  // a mutation acknowledgement that says "equivalent" is a claim CBMC can check
+  const mAcks: any[] = cfg.mutation?.acks ?? [];
+  const contradicted = mAcks.filter((a) => /^equivalent/.test(a.reason)).filter((a) => verdicts.some((v) => v.file === a.file && v.line === a.line && v.mutator === a.mutator && v.verdict === "gap"));
+  const confirmed = mAcks.filter((a) => /^equivalent/.test(a.reason) && verdicts.some((v) => v.file === a.file && v.line === a.line && v.mutator === a.mutator) && verdicts.filter((v) => v.file === a.file && v.line === a.line && v.mutator === a.mutator).every((v) => v.verdict === "equivalent")).length;
+  const withClaims = verdicts.filter((v) => v.verdict !== "no-claims");
+  const summary = `${withClaims.length} mutants in modules with claims: ${count("caught")} caught by a claim, ${count("equivalent")} equivalent (lengths <= 8), ${count("gap")} spec gaps (${verdicts.filter((v) => v.verdict === "gap" && isAcked(v)).length} acknowledged), ${count("unknown")} undecided; ${confirmed} mutation acks confirmed equivalent by CBMC; ${reused.length} verdicts reused from ${cachePath}`;
+  const fmt = (v: any) => `${v.file}:${v.line} ${v.mutator} \x27${v.from}\x27→\x27${v.to}\x27 in ${v.mutated}: ${v.fn} differs while every claim holds`;
+  const bad = [...gaps.map(fmt), ...contradicted.map((a) => `${a.file}:${a.line} ${a.mutator}: acknowledged as equivalent, but CBMC found a witness that it is not`)];
+  return bad.length ? { outcome: "fail" as Outcome, detail: `${summary}\n${bad.join("\n")}`, metrics: { verdicts } }
+    : { outcome: "pass" as Outcome, detail: summary, metrics: { verdicts } };
+}
+
+// ---------------------------------------------------------------- 7. class layers
+async function memory() {
+  const found: string[] = [];
+  for (const f of prodFiles) {
+    const r = sh(["clang", "--analyze", STD, ...INC, "-Xanalyzer", "-analyzer-output=text", f, "-o", "/dev/null"]);
+    for (const w of r.err.split("\n").filter((l) => /warning:/.test(l))) {
+      found.push(w.trim());
+      S.memFindings.push({ checker: w.match(/\[([\w.]+)\]\s*$/)?.[1] ?? "unknown", text: w.trim() });
+    }
+  }
+  return found.length ? { outcome: "fail" as Outcome, detail: `${found.length} static-analyzer finding(s)\n${found.slice(0, 12).join("\n")}` }
+    : { outcome: "pass" as Outcome, detail: `clang static analyzer (core, unix.Malloc, deadcode, security): 0 findings in ${prodFiles.length} modules` };
+}
+async function parity() {
+  const diffs: string[] = [];
+  for (const m of modules) {
+    if (!S.testOut[m.name]) continue;
+    for (const opt of ["-O2", "-O3"]) {
+      const bin = `${OUT}/bin/${m.name}${opt}`;
+      const b = buildTest(m, [opt, ...GUARDS], bin);
+      if (b.code !== 0) { diffs.push(`${m.name} ${opt}: does not build\n${head(b.err, 4)}`); continue; }
+      const r = sh([bin], { timeout: 120000 });
+      const ref = S.testOut[m.name]!;
+      if (r.code !== ref.code || r.out !== ref.out) diffs.push(`${m.name} ${opt}: exit ${r.code} vs ${ref.code}; stdout ${r.out === ref.out ? "same" : "differs"}`);
+    }
+  }
+  return diffs.length ? { outcome: "fail" as Outcome, detail: diffs.join("\n") }
+    : { outcome: "pass" as Outcome, detail: `every test gives the same exit and stdout at -O0 (ASan), -O2 and -O3 (traps)` };
+}
+async function thread() {
+  const ms = modules.filter((m) => profiles[m.class].required.includes("thread") && existsSync(testOf(m)));
+  const bad: string[] = [];
+  for (const m of ms) {
+    const bin = `${OUT}/bin/${m.name}.tsan`;
+    const b = buildTest(m, ["-O1", "-g", "-fsanitize=thread"], bin);
+    if (b.code !== 0) { bad.push(`${m.name}: does not build under TSan`); continue; }
+    const r = sh([bin], { timeout: 120000, env: { TSAN_OPTIONS: "halt_on_error=1" } });
+    if (r.code !== 0 || /ThreadSanitizer/.test(r.err)) { bad.push(`${m.name}: ${head(r.err, 6)}`); S.threadErr += r.err; }
+  }
+  return bad.length ? { outcome: "fail" as Outcome, detail: bad.join("\n") }
+    : { outcome: "pass" as Outcome, detail: `ThreadSanitizer clean on ${ms.map((m) => m.name).join(", ")}` };
+}
+async function evidence() {
+  const r = sh(["bun", "tools/carat.ts", "prove", "--stale"], { timeout: 1800000 });
+  const ledger: any[] = existsSync("evidence/ledger.json") ? JSON.parse(readFileSync("evidence/ledger.json", "utf8")) : [];
+  if (!ledger.length) return { outcome: "fail" as Outcome, detail: "no evidence ledger (an empty ledger is a failure)" };
+  const by = (g: string) => ledger.filter((x) => x.grade === g).length;
+  const refuted = ledger.filter((x) => x.grade === "refuted");
+  const reproved = r.out.split("\n").filter(Boolean).length;
+  const detail = `${ledger.length} claims: ${by("proven")} proven, ${by("checked")} checked, ${by("assumed")} assumed, ${refuted.length} refuted (${reproved} re-proved this run)`;
+  return refuted.length ? { outcome: "fail" as Outcome, detail: `${detail}\n${refuted.map((x) => `${x.module}.${x.claim}: ${x.failures?.[0] ?? ""}`).join("\n")}` }
+    : { outcome: "pass" as Outcome, detail, metrics: { ledger } };
+}
+
+// ---------------------------------------------------------------- ★ laws (last)
+// Each law reads its own evidence, so a failure is blamed on the law it breaks.
+const SAN: Record<string, (s: typeof S) => boolean> = {
+  asan: (s) => /AddressSanitizer/.test(s.testErr), ubsan: (s) => /runtime error:/.test(s.testErr),
+  tsan: (s) => /ThreadSanitizer/.test(s.threadErr + s.testErr),
+};
+function readerVerdict(law: Law): { verdict: Verdict; reason?: string; count: number; via: string } {
+  const via = { compiler: "build", analyzer: "memory", sanitizer: law.ref.includes("tsan") ? "thread" : "tests", cbmc: law.ref[0] === "spec" ? "spec" : "evidence", tops: law.ref[0] ?? "build" }[law.reader as "compiler"] ?? "laws";
+  const o = outcomeOf(via);
+  if (o !== "pass" && o !== "fail") return { verdict: "not-evaluated", reason: `layer_${o ?? "absent"}`, count: 0, via };
+  let hits = 0;
+  if (law.reader === "analyzer") hits = S.memFindings.filter((f) => law.ref.some((r) => f.checker.startsWith(r))).length;
+  else if (law.reader === "sanitizer") hits = law.ref.filter((r) => SAN[r]?.(S)).length;
+  else if (law.reader === "compiler") hits = law.ref.filter((r) => S.buildErr.includes(`${r}]`) || S.buildErr.includes(`${r},`)).length;
+  else hits = o === "fail" ? 1 : 0;
+  return { verdict: hits ? "refuse" : "allow", count: hits, via };
+}
+function lawVerdicts(diags: any[]) {
+  const acks: any[] = cfg.laws?.acks ?? [];
+  const baseline = cfg.enforce === "ratchet" && existsSync(cfg.baseline) ? JSON.parse(readFileSync(cfg.baseline, "utf8")) : { laws: {} };
+  return LAWS.map((law) => {
+    if (law.reader === "judgment") return { ...law, verdict: "not-evaluated" as Verdict, reason: "no_reader", count: 0 };
+    if (law.reader !== "carat") return { ...law, ...readerVerdict(law) };
+    const hits = diags.filter((d) => law.ref.includes(d.code));
+    if (!hits.length) return { ...law, verdict: "allow" as Verdict, count: 0 };
+    if (law.severity === "advice") return { ...law, verdict: "allow" as Verdict, count: hits.length, advice: true };
+    const byFile = new Map<string, number>();
+    for (const h of hits) byFile.set(h.module, (byFile.get(h.module) ?? 0) + 1);
+    const allAcked = law.severity === "soft" && [...byFile.keys()].every((f) => acks.some((a) => a.law === law.id && a.file === f && !expired(a.expires)));
+    if (allAcked) return { ...law, verdict: "ack" as Verdict, count: hits.length };
+    const held = cfg.enforce === "ratchet" && [...byFile].every(([f, n]) => n <= (baseline.laws[`${law.id}|${f}`] ?? 0));
+    return { ...law, verdict: (held ? "held" : "refuse") as Verdict, count: hits.length, instances: hits.slice(0, 5).map((h) => `${h.module}${h.fn ? "::" + h.fn : ""}: ${h.message}`) };
+  });
+}
+async function lawsLayer() {
+  const r = sh(["bun", "tools/carat.ts", "check", "--json"], { timeout: 600000 });
+  const diags = r.out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
+  S.lawsDiags = diags;
+  const v = lawVerdicts(diags);
+  const refused = v.filter((x) => x.verdict === "refuse");
+  const notEval = v.filter((x) => x.verdict === "not-evaluated");
+  (layers as any).lawVerdicts = v;
+  const detail = `${v.length} laws: ${v.filter((x) => x.verdict === "allow").length} allow, ${v.filter((x) => x.verdict === "ack").length} ack, ${v.filter((x) => x.verdict === "held").length} held, ${refused.length} refuse, ${notEval.length} not-evaluated (${notEval.map((x) => x.id).join(" ")})`;
+  return refused.length ? { outcome: "fail" as Outcome, detail: `${detail}\n${refused.map((x: any) => `${x.id} ${x.title}: ${x.instances?.join("; ") ?? `via ${x.via}`}`).join("\n")}` }
+    : { outcome: "pass" as Outcome, detail };
+}
+
+// ---------------------------------------------------------------- main
+if (cmd === "baseline") {
+  const r = sh(["bun", "tools/carat.ts", "check", "--json"]);
+  const diags = r.out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
+  const counts: Record<string, number> = {};
+  for (const law of LAWS) for (const d of diags.filter((d) => law.ref.includes(d.code) && law.reader === "carat"))
+    counts[`${law.id}|${d.module}`] = (counts[`${law.id}|${d.module}`] ?? 0) + 1;
+  writeFileSync(cfg.baseline, JSON.stringify({ laws: counts }, null, 1) + "\n");
+  console.log(`wrote ${cfg.baseline}: ${Object.keys(counts).length} held entries`);
+  process.exit(0);
+}
+
+const t0 = performance.now();
+mkdirSync(OUT, { recursive: true });
+if (!json) console.log(`C-TOPS ${cfg.protocol.version} gate: enforce=${cfg.enforce}, max tier ${maxTier}\n`);
+await layer("hygiene", 0, [], hygiene);
+await layer("build", 0, [], build);
+await layer("tests", 1, ["build"], tests);
+await layer("coverage", 1, ["tests"], coverage);
+await layer("crap", 1, ["coverage"], crap);
+await layer("mutation", 1, ["coverage"], mutation);
+await layer("memory", 1, ["build"], memory);
+await layer("parity", 1, ["tests"], parity);
+await layer("thread", 1, ["build"], thread);
+await layer("evidence", 1, ["build"], evidence);
+await layer("spec", 1, ["mutation", "evidence"], spec);
+await layer("fuzz", 2, ["build"], () => ({ outcome: "not-run" as Outcome, detail: "no fuzz command mapped" }));
+await layer("laws", 0, [], lawsLayer);
+
+const counted = layers.filter((l) => !["skip", "vacuous"].includes(l.outcome));
+const ok = counted.every((l) => l.outcome === "pass");
+const lv: any[] = (layers as any).lawVerdicts ?? [];
+const readers = LAWS.reduce((a: any, l) => ((a[l.reader] = (a[l.reader] ?? 0) + 1), a), {});
+const report = {
+  schema: "c-tops.report/1", protocol: cfg.protocol, enforce: cfg.enforce, max_tier: maxTier, verdict: ok ? "pass" : "fail",
+  seconds: Number(((performance.now() - t0) / 1000).toFixed(1)), layers: layers.map(({ metrics, ...l }) => l),
+  laws: lv.map(({ instances, ...l }) => l),
+  conditions: { total: LAWS.length, by_reader: readers, guidance_only: LAWS.filter((l) => l.reader === "judgment").map((l) => l.condition) },
+  metrics: Object.fromEntries(layers.filter((l) => l.metrics).map((l) => [l.id, l.metrics])),
+};
+writeFileSync(`${OUT}/report.json`, JSON.stringify(report, null, 1));
+if (json) console.log(JSON.stringify(report));
+else {
+  for (const l of layers.filter((l) => l.outcome === "fail" && l.detail.includes("\n"))) console.log(`\n--- ${l.id}\n${l.detail}`);
+  console.log(`\n${ok ? "PASS" : "FAIL"}  ${report.seconds}s  report: ${OUT}/report.json`);
+  console.log(`conditions: ${LAWS.length} laws; readers ${Object.entries(readers).map(([k, v]) => `${k} ${v}`).join(", ")}; guidance only: ${report.conditions.guidance_only.join(" ")}`);
+}
+process.exit(ok ? 0 : 1);

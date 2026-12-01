@@ -1,0 +1,46 @@
+#ifndef HHMM_H
+#define HHMM_H
+
+#include "carat.h"
+
+typedef enum {
+  HHMM_OK = 0,
+  HHMM_BAD_LENGTH,
+  HHMM_BAD_FORMAT,
+  HHMM_OUT_OF_RANGE
+} hhmm_error;
+
+/* Parses exactly "HH:MM" into minutes since midnight.
+ * Checks length, then format, then range.
+ * *minutes is written only when the result is HHMM_OK. */
+[[nodiscard]] hhmm_error hhmm_parse(carat_untrusted_bytes raw, uint16_t *minutes)
+    CARAT_PARSER CARAT_TOTAL CARAT_COST("alloc=0") CARAT_CONCURRENCY("sequential");
+
+/* Every length other than 5 is refused and leaves the output alone. */
+static inline bool law_hhmm_bad_length(size_t n, uint16_t before) CARAT_LAW("proposed") {
+  const uint8_t text[5] = {'0', '0', ':', '0', '0'};
+  uint16_t minutes = before;
+  if (n == 5) return true;
+  hhmm_error got = hhmm_parse(carat_untrusted(text, n), &minutes);
+  return got == HHMM_BAD_LENGTH && minutes == before;
+}
+
+/* Fixes the result and the output for every 5-byte input. */
+static inline bool law_hhmm_five_bytes(uint8_t h1, uint8_t h0, uint8_t sep, uint8_t m1,
+                                       uint8_t m0, uint16_t before) CARAT_LAW("proposed") {
+  const uint8_t text[5] = {h1, h0, sep, m1, m0};
+  uint16_t minutes = before;
+  hhmm_error got = hhmm_parse(carat_untrusted(text, 5), &minutes);
+
+  bool formed = h1 >= '0' && h1 <= '9' && h0 >= '0' && h0 <= '9' && sep == ':' &&
+                m1 >= '0' && m1 <= '9' && m0 >= '0' && m0 <= '9';
+  if (!formed) return got == HHMM_BAD_FORMAT && minutes == before;
+
+  uint32_t hours = (uint32_t)(h1 - '0') * 10u + (uint32_t)(h0 - '0');
+  uint32_t mins = (uint32_t)(m1 - '0') * 10u + (uint32_t)(m0 - '0');
+  if (hours > 23u || mins > 59u) return got == HHMM_OUT_OF_RANGE && minutes == before;
+
+  return got == HHMM_OK && (uint32_t)minutes == hours * 60u + mins;
+}
+
+#endif /* HHMM_H */

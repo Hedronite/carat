@@ -1,0 +1,7 @@
+#include "greet.h"
+
+void greet_line(calx_cap_out out, const char *name, size_t len) {
+  calx_out_write(out, "hello, ", 7);
+  calx_out_write(out, name, len);
+  calx_out_write(out, "\n", 1);
+}

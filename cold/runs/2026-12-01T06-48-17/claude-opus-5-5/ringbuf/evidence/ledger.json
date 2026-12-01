@@ -1,0 +1,128 @@
+[
+ {
+  "module": "ringbuf",
+  "claim": "law_ringbuf_init_is_empty",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB, states from ringbuf_generate)",
+  "seconds": 0.12,
+  "datum": "0ac3ab939edb059b",
+  "habit": "8892496937a97557",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "law_ringbuf_push_pop_single",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB, states from ringbuf_generate)",
+  "seconds": 0.15,
+  "datum": "0ac3ab939edb059b",
+  "habit": "8892496937a97557",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "law_ringbuf_fifo_order",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB, states from ringbuf_generate)",
+  "seconds": 0.17,
+  "datum": "0ac3ab939edb059b",
+  "habit": "8892496937a97557",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "law_ringbuf_full_push_fails",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB, states from ringbuf_generate)",
+  "seconds": 0.26,
+  "datum": "0ac3ab939edb059b",
+  "habit": "8892496937a97557",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "law_ringbuf_fifo_after_wrap",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB, states from ringbuf_generate)",
+  "seconds": 46.33,
+  "datum": "0ac3ab939edb059b",
+  "habit": "8892496937a97557",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_invariant:establish",
+  "kind": "invariant",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB, states from ringbuf_generate)",
+  "seconds": 0.13,
+  "datum": "0ac3ab939edb059b",
+  "habit": "8892496937a97557",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_invariant:preserve",
+  "kind": "invariant",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB, states from ringbuf_generate)",
+  "seconds": 193.61,
+  "datum": "0ac3ab939edb059b",
+  "habit": "8892496937a97557",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_init",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB, states from ringbuf_generate)",
+  "seconds": 65.52,
+  "datum": "0ac3ab939edb059b",
+  "habit": "8892496937a97557",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_push",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB, states from ringbuf_generate)",
+  "seconds": 56.31,
+  "datum": "0ac3ab939edb059b",
+  "habit": "8892496937a97557",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_pop",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB, states from ringbuf_generate)",
+  "seconds": 37.68,
+  "datum": "0ac3ab939edb059b",
+  "habit": "8892496937a97557",
+  "failures": []
+ },
+ {
+  "module": "ringbuf",
+  "claim": "ringbuf_len",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB, states from ringbuf_generate)",
+  "seconds": 49.47,
+  "datum": "0ac3ab939edb059b",
+  "habit": "8892496937a97557",
+  "failures": []
+ }
+]

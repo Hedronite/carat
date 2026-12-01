@@ -1,0 +1,60 @@
+[
+ {
+  "module": "movavg",
+  "claim": "law_movavg_first",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.06,
+  "datum": "05ac52ac9f17a739",
+  "habit": "672a44063dab8a21",
+  "failures": []
+ },
+ {
+  "module": "movavg",
+  "claim": "law_movavg_pair",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.07,
+  "datum": "05ac52ac9f17a739",
+  "habit": "672a44063dab8a21",
+  "failures": []
+ },
+ {
+  "module": "movavg",
+  "claim": "law_movavg_window",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.11,
+  "datum": "05ac52ac9f17a739",
+  "habit": "672a44063dab8a21",
+  "failures": []
+ },
+ {
+  "module": "movavg",
+  "claim": "movavg_init",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.06,
+  "datum": "05ac52ac9f17a739",
+  "habit": "672a44063dab8a21",
+  "failures": []
+ },
+ {
+  "module": "movavg",
+  "claim": "movavg_add",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.72,
+  "datum": "05ac52ac9f17a739",
+  "habit": "672a44063dab8a21",
+  "failures": []
+ }
+]

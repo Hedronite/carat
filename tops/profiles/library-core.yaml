@@ -1,0 +1,6 @@
+# Pure modules other code builds on. The strictest class.
+class: library-core
+coverage: { line_min_pct: 90 }
+crap: { cap: 8 }
+mutation: { unexplained_survivors_max: 0 }
+required: [hygiene, build, tests, coverage, crap, mutation, memory, parity, evidence, spec, laws]

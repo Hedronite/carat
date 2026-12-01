@@ -1,0 +1,32 @@
+[
+ {
+  "label": "syntax+types, one habit (clang -fsyntax-only, strict)",
+  "median_ms": 14,
+  "min_ms": 13,
+  "max_ms": 14
+ },
+ {
+  "label": "syntax+types, a dependent (reads datums only)",
+  "median_ms": 17,
+  "min_ms": 16,
+  "max_ms": 17
+ },
+ {
+  "label": "carat check, one module (costs, authority, tiers, labels)",
+  "median_ms": 73,
+  "min_ms": 72,
+  "max_ms": 77
+ },
+ {
+  "label": "carat check, whole project (7 modules)",
+  "median_ms": 434,
+  "min_ms": 426,
+  "max_ms": 447
+ },
+ {
+  "label": "carat datum diff (4 datums)",
+  "median_ms": 69,
+  "min_ms": 67,
+  "max_ms": 71
+ }
+]

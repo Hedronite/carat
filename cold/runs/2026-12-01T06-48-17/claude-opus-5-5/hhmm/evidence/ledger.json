@@ -1,0 +1,37 @@
+[
+ {
+  "module": "hhmm",
+  "claim": "law_hhmm_parse_bounded",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.13,
+  "datum": "eac5523b267557fc",
+  "habit": "b2c0936bbe22de47",
+  "failures": []
+ },
+ {
+  "module": "hhmm",
+  "claim": "law_hhmm_parse_reference",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.12,
+  "datum": "eac5523b267557fc",
+  "habit": "b2c0936bbe22de47",
+  "failures": []
+ },
+ {
+  "module": "hhmm",
+  "claim": "hhmm_parse",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.13,
+  "datum": "eac5523b267557fc",
+  "habit": "b2c0936bbe22de47",
+  "failures": []
+ }
+]

@@ -1,0 +1,57 @@
+# C-TOPS laws. Each law guards one C-POIRE condition (CC-NN) and names its
+# reader. reader kinds:
+#   carat     a rule code from `carat check` (judged in the laws layer, tier 0)
+#   compiler  the pinned flags in the build layer (an instance fails the build)
+#   analyzer  clang's static analyzer (memory layer, tier 1)
+#   sanitizer ASan, UBSan or TSan in the tests, parity or thread layers (tier 1)
+#   cbmc      `carat prove` (evidence layer) or `carat spec` (spec layer), tier 1
+#   tops      the gate itself (coverage, CRAP, mutation)
+#   judgment  review only: reported as not-evaluated, never as a pass
+# severity: hard (any instance refuses) | soft (refuses unless acknowledged)
+#           | advice (counted, never blocks)
+laws:
+  # ---- R: can the code reach a state it must not? ----
+  - { id: C-01, condition: CC-01, title: "Integer overflow, wrap and shift UB trap",        reader: sanitizer, ref: [ubsan],                        severity: hard }
+  - { id: C-02, condition: CC-02, title: "No null dereference",                             reader: analyzer,  ref: [core.NullDereference],         severity: hard }
+  - { id: C-03, condition: CC-03, title: "No uninitialized read",                           reader: compiler,  ref: [-Wuninitialized, -Wsometimes-uninitialized], severity: hard }
+  - { id: C-04, condition: CC-04, title: "No type punning through pointers",                reader: carat,      ref: [CARAT-ALIAS-001],               severity: hard }
+  - { id: C-05, condition: CC-05, title: "realloc result goes to a temporary",              reader: carat,      ref: [CARAT-MEM-001],                 severity: hard }
+  - { id: C-06, condition: CC-06, title: "No use after free or stale interior pointer",     reader: sanitizer, ref: [asan, unix.Malloc],            severity: hard }
+  - { id: C-07, condition: CC-07, title: "No leak or double free on any path",              reader: analyzer,  ref: [unix.Malloc],                  severity: hard }
+  - { id: C-08, condition: CC-08, title: "Allocation sizes use ckd_mul / ckd_add",          reader: carat,      ref: [CARAT-MEM-002],                 severity: hard }
+  - { id: C-09, condition: CC-09, title: "No banned legacy functions",                      reader: carat,      ref: [CARAT-BAN-001],                 severity: hard }
+  - { id: C-10, condition: CC-10, title: "No stack allocation of run-time size",            reader: carat,      ref: [CARAT-BAN-002, -Wvla],          severity: hard }
+  - { id: C-11, condition: CC-11, title: "volatile is not synchronization",                  reader: carat,      ref: [CARAT-CONC-003],                severity: hard }
+  - { id: C-12, condition: CC-12, title: "No data race",                                    reader: sanitizer, ref: [tsan],                         severity: hard }
+  - { id: C-13, condition: CC-13, title: "No ambient authority",                            reader: carat,      ref: [CARAT-AUTH-001, CARAT-AUTH-002, CARAT-AUTH-003], severity: hard }
+  - { id: C-14, condition: CC-14, title: "Untrusted bytes leave only through a parser",     reader: carat,      ref: [CARAT-LABEL-001, CARAT-PARSE-001], severity: hard }
+  - { id: C-15, condition: CC-15, title: "No thread without an owner and an end",           reader: carat,      ref: [CARAT-CONC-002],                severity: hard }
+  - { id: C-16, condition: CC-16, title: "No laundering: casts, void*, unions, prototypes, constructs outside the subset", reader: carat, ref: [CARAT-ALLOW-001, CARAT-ALLOW-002, CARAT-PRIV-001, CARAT-PRIV-002, CARAT-PRIV-003, CARAT-PRIV-004, CARAT-PRIV-005, CARAT-LINK-002], severity: hard }
+  - { id: C-17, condition: CC-17, title: "Declared measures hold",                          reader: carat,      ref: [CARAT-COST-001, CARAT-CONC-001, CARAT-STACK-001], severity: hard }
+  - { id: C-18, condition: CC-18, title: "Evidence floors are met",                         reader: carat,      ref: [CARAT-EVID-001],                severity: hard }
+  - { id: C-28, condition: CC-28, title: "No law, invariant or totality claim is refuted",  reader: cbmc,      ref: [evidence],                     severity: hard }
+  - { id: C-29, condition: CC-29, title: "Laws pin behavior: no mutant changes a public function while every claim holds", reader: cbmc, ref: [spec], severity: soft }
+  - { id: C-19, condition: CC-19, title: "Every foreign function has a datum",              reader: carat,      ref: [CARAT-FFI-001],                 severity: hard }
+  # ---- I: does the code move with the grain of C23? ----
+  - { id: C-20, condition: CC-20, title: "Macros are hygienic",                             reader: carat,      ref: [CARAT-MACRO-001, CARAT-HDR-004], severity: hard }
+  - { id: C-21, condition: CC-21, title: "Headers are guarded; helpers are static",         reader: carat,      ref: [CARAT-HDR-001, CARAT-NAME-001, -Wmissing-prototypes], severity: hard }
+  - { id: C-22, condition: CC-22, title: "Feature-test macros precede every include",       reader: carat,      ref: [CARAT-HDR-002],                 severity: hard }
+  - { id: C-23, condition: CC-23, title: "C23 floor: nullptr, constexpr, static_assert",    reader: carat,      ref: [CARAT-I-001],                   severity: soft }
+  - { id: C-24, condition: CC-24, title: "No LP64 assumption in a datum",                   reader: carat,      ref: [CARAT-I-002],                   severity: soft }
+  - { id: C-25, condition: CC-25, title: "The pinned flags are the build",                  reader: tops,      ref: [build],                        severity: hard }
+  - { id: C-26, condition: CC-26, title: "Enum switches are exhaustive",                    reader: compiler,  ref: [-Wswitch-enum],                severity: hard }
+  - { id: C-27, condition: CC-27, title: "A datum means one thing under every flag",        reader: carat,      ref: [CARAT-HDR-003],                 severity: hard }
+  # ---- E: is anything left that could be removed? ----
+  - { id: C-30, condition: CC-30, title: "Private fields stay in their module",             reader: carat,      ref: [CARAT-PRIV-001],                severity: hard }
+  - { id: C-31, condition: CC-31, title: "Change risk under the class cap",                 reader: tops,      ref: [crap],                         severity: hard }
+  - { id: C-32, condition: CC-32, title: "No ceremony or scars",                            reader: judgment,  ref: [],                             severity: advice }
+  # ---- O: is the resource shape right? ----
+  - { id: C-40, condition: CC-40, title: "No quadratic rescans of a string",                reader: carat,      ref: [CARAT-O-001],                   severity: soft }
+  - { id: C-41, condition: CC-41, title: "No padding bloat in datum structs",               reader: judgment,  ref: [],                             severity: advice }
+  - { id: C-42, condition: CC-42, title: "Nothing unbounded",                               reader: judgment,  ref: [],                             severity: advice }
+  # ---- P: is the declared hot path fast? ----
+  - { id: C-50, condition: CC-50, title: "Hot paths keep their cost ceilings",              reader: carat,      ref: [CARAT-COST-001],                severity: hard }
+  - { id: C-51, condition: CC-51, title: "No speculative performance",                      reader: judgment,  ref: [],                             severity: advice }
+  # ---- advice the laws layer reports and never blocks on ----
+  - { id: C-90, condition: CC-90, title: "Ceilings are tight (slack)",                      reader: carat,      ref: [CARAT-SLACK-001, CARAT-SLACK-002, CARAT-SLACK-003], severity: advice }
+  - { id: C-91, condition: CC-91, title: "The checker compiles every module",               reader: carat,      ref: [CARAT-CC-001],                  severity: hard }

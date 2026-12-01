@@ -1,0 +1,13 @@
+[
+ {
+  "module": "movavg",
+  "claim": "movavg_add",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound)",
+  "seconds": 0.7,
+  "datum": "321f77b820b7f094",
+  "habit": "b0b14e244e5cc157",
+  "failures": []
+ }
+]

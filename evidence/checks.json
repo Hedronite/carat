@@ -1,0 +1,1 @@
+{"check":"zlib","assumptions":["zlib_roundtrip","zlib_bound"],"grade":"checked","seed":12648430,"samples":1000,"bytes":32529347,"max_len":65522,"zlib":"1.2.12"}

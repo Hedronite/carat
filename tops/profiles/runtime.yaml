@@ -1,0 +1,7 @@
+# The trusted runtime (capabilities, tasks). Tested and analysed; its bodies
+# are boundaries the laws layer does not traverse.
+class: runtime
+coverage: { line_min_pct: 75 }
+crap: { cap: 10 }
+mutation: { unexplained_survivors_max: 0 }
+required: [hygiene, build, tests, coverage, crap, mutation, memory, parity, thread, laws]

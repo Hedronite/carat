@@ -1,0 +1,8 @@
+== a leak: drop the cleanup free in bytebuf_join
+   verdict fail; failing layers: memory, laws; refused laws: C-07 (No leak or double free on any path)
+== a banned function: strcpy in str8
+   verdict fail; failing layers: mutation, laws; refused laws: C-09 (No banned legacy functions)
+== a logic bug the tests miss: arena forgets size-3 blocks
+   verdict fail; failing layers: evidence; refused laws: none
+== an off-by-one in the parser
+   verdict fail; failing layers: tests, evidence, laws; refused laws: C-18 (Evidence floors are met)

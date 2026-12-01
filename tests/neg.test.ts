@@ -1,0 +1,73 @@
+// tests/neg.test.ts: every false promise in neg/ must be caught by its rule,
+// and the project itself must check clean. Run: bun test
+import { expect, test } from "bun:test";
+
+const run = (args: string[]) => {
+  const p = Bun.spawnSync(["bun", "tools/carat.ts", "check", "--json", ...args], { cwd: `${import.meta.dir}/..` });
+  return { code: p.exitCode, diags: p.stdout.toString().trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) };
+};
+
+const EXPECT: Record<string, string> = {
+  neg_alloc: "CARAT-COST-001", neg_ambient: "CARAT-AUTH-001", neg_uses: "CARAT-AUTH-002",
+  neg_label: "CARAT-LABEL-001", neg_tier: "CARAT-CONC-001", neg_private: "CARAT-PRIV-001",
+  neg_recurse: "CARAT-STACK-001", neg_dispatch: "CARAT-COST-001", neg_raw_thread: "CARAT-CONC-002",
+  neg_grant: "CARAT-AUTH-003", neg_parser: "CARAT-PARSE-001", neg_foreign: "CARAT-FFI-001",
+};
+
+test("each false promise is caught by its rule", () => {
+  const { code, diags } = run(["neg/neg.c", "src/carat_cap.c", "src/carat_task.c", "examples/ratelimit.c"]);
+  expect(code).toBe(1);
+  for (const [fn, codeWanted] of Object.entries(EXPECT))
+    expect(diags.some((d) => d.severity === "error" && d.fn === fn && d.code === codeWanted)).toBe(true);
+});
+
+test("the control (a call through another module's datum) is clean", () => {
+  const { diags } = run(["neg/neg.c", "src/carat_cap.c", "src/carat_task.c", "examples/ratelimit.c"]);
+  expect(diags.filter((d) => d.severity === "error" && d.fn === "neg_take_twice")).toEqual([]);
+});
+
+test("the project checks clean", () => {
+  const { code, diags } = run([]);
+  expect(diags.filter((d) => d.severity === "error")).toEqual([]);
+  expect(code).toBe(0);
+});
+
+test("round 1 forgeries are caught as forgeries", () => {
+  const { diags } = run(["neg/forge.c", "src/carat_cap.c", "src/carat_task.c"]);
+  const want: Record<string, string> = {
+    forge_designated: "CARAT-PRIV-002", forge_positional: "CARAT-PRIV-002", forge_memset: "CARAT-PRIV-004",
+    forge_cast: "CARAT-PRIV-003", forge_launder: "CARAT-PRIV-003", forge_union: "CARAT-PRIV-005",
+  };
+  for (const [fn, code] of Object.entries(want)) expect(diags.some((d) => d.fn === fn && d.code === code)).toBe(true);
+});
+
+test("round 2 forgeries are caught as forgeries", () => {
+  const { diags } = run(["neg/forge2.c", "neg/forge2b.c", "src/carat_cap.c", "src/carat_task.c"]);
+  expect(diags.some((d) => d.fn === "forge2_void_detour" && d.code === "CARAT-PRIV-004")).toBe(true);
+  expect(diags.some((d) => d.fn === "forge2_fnptr" && d.code === "CARAT-PRIV-003")).toBe(true);
+  expect(diags.some((d) => d.fn === "carat_out_write" && d.code === "CARAT-LINK-002")).toBe(true);
+});
+
+test("C-POIRE conditions are caught by their rules", () => {
+  const { diags } = run(["neg/poire.c", "neg/noguard.c", "src/carat_cap.c", "src/carat_task.c"]);
+  const want: [string, string][] = [
+    ["poire_strcpy", "CARAT-BAN-001"], ["poire_stack", "CARAT-BAN-002"], ["poire_realloc", "CARAT-MEM-001"],
+    ["poire_mul", "CARAT-MEM-002"], ["poire_pun", "CARAT-ALIAS-001"], ["done_", "CARAT-CONC-003"],
+    ["poire_shlemiel", "CARAT-O-001"], ["poire_lp64", "CARAT-I-002"], ["POIRE_SCALE", "CARAT-MACRO-001"],
+    ["POIRE_LOG", "CARAT-MACRO-001"], ["POIRE_MAX", "CARAT-MACRO-001"],
+  ];
+  for (const [fn, code] of want) expect(diags.some((d) => d.fn === fn && d.code === code)).toBe(true);
+  for (const code of ["CARAT-HDR-001", "CARAT-HDR-002", "CARAT-HDR-003"]) expect(diags.some((d) => d.code === code)).toBe(true);
+});
+
+test("constructs outside the Carat subset are refused; byte views and sugar macros are not", () => {
+  const { diags } = run(["neg/subset.c", "src/carat_cap.c", "src/carat_task.c"]);
+  const want: [string, string][] = [
+    ["subset_asm", "CARAT-ALLOW-001"], ["subset_stmt_expr", "CARAT-ALLOW-001"], ["subset_generic", "CARAT-ALLOW-001"],
+    ["subset_computed_goto", "CARAT-ALLOW-001"], ["subset_ptr_to_int", "CARAT-ALLOW-002"], ["subset_int_to_ptr", "CARAT-ALLOW-002"],
+    ["SUBSET_BUMP", "CARAT-HDR-004"], ["SUBSET_NAME", "CARAT-HDR-004"], ["SUBSET_SUM", "CARAT-HDR-004"],
+  ];
+  for (const [fn, code] of want) expect(diags.some((d) => d.fn === fn && d.code === code)).toBe(true);
+  for (const fn of ["subset_byte_view", "subset_lookup", "SUBSET_VIEW", "SUBSET_PICK"])
+    expect(diags.filter((d) => d.fn === fn && /ALLOW|HDR-004/.test(d.code))).toEqual([]);
+});

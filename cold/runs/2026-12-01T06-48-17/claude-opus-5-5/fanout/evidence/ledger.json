@@ -1,0 +1,125 @@
+[
+ {
+  "module": "fanout",
+  "claim": "law_fanout_fnv_empty",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.16,
+  "datum": "34bda0dc1128de34",
+  "habit": "ac0a7be60d4522a2",
+  "failures": []
+ },
+ {
+  "module": "fanout",
+  "claim": "law_fanout_fnv_one_byte",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.18,
+  "datum": "34bda0dc1128de34",
+  "habit": "ac0a7be60d4522a2",
+  "failures": []
+ },
+ {
+  "module": "fanout",
+  "claim": "law_fanout_fnv_two_bytes",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 13.58,
+  "datum": "34bda0dc1128de34",
+  "habit": "ac0a7be60d4522a2",
+  "failures": []
+ },
+ {
+  "module": "fanout",
+  "claim": "law_fanout_empty_is_zero",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.14,
+  "datum": "34bda0dc1128de34",
+  "habit": "ac0a7be60d4522a2",
+  "failures": []
+ },
+ {
+  "module": "fanout",
+  "claim": "law_fanout_single_is_hash",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "refuted",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.16,
+  "datum": "34bda0dc1128de34",
+  "habit": "ac0a7be60d4522a2",
+  "failures": [
+   "fanout_checksum.no-body.carat_scope_open: line 48 no body for callee carat_scope_open",
+   "fanout_checksum.no-body.carat_scope_spawn: line 50 no body for callee carat_scope_spawn",
+   "fanout_checksum.no-body.carat_scope_close: line 52 no body for callee carat_scope_close"
+  ]
+ },
+ {
+  "module": "fanout",
+  "claim": "law_fanout_pair_is_sum",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "refuted",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 26.75,
+  "datum": "34bda0dc1128de34",
+  "habit": "ac0a7be60d4522a2",
+  "failures": [
+   "fanout_checksum.no-body.carat_scope_open: line 48 no body for callee carat_scope_open",
+   "fanout_checksum.no-body.carat_scope_spawn: line 50 no body for callee carat_scope_spawn",
+   "fanout_checksum.no-body.carat_scope_close: line 52 no body for callee carat_scope_close"
+  ]
+ },
+ {
+  "module": "fanout",
+  "claim": "law_fanout_order_free",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "refuted",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 22.13,
+  "datum": "34bda0dc1128de34",
+  "habit": "ac0a7be60d4522a2",
+  "failures": [
+   "fanout_checksum.no-body.carat_scope_open: line 48 no body for callee carat_scope_open",
+   "fanout_checksum.no-body.carat_scope_spawn: line 50 no body for callee carat_scope_spawn",
+   "fanout_checksum.no-body.carat_scope_close: line 52 no body for callee carat_scope_close"
+  ]
+ },
+ {
+  "module": "fanout",
+  "claim": "law_fanout_empty_buffer_counts",
+  "kind": "law",
+  "status": "proposed",
+  "grade": "refuted",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB)",
+  "seconds": 0.16,
+  "datum": "34bda0dc1128de34",
+  "habit": "ac0a7be60d4522a2",
+  "failures": [
+   "fanout_checksum.no-body.carat_scope_open: line 48 no body for callee carat_scope_open",
+   "fanout_checksum.no-body.carat_scope_spawn: line 50 no body for callee carat_scope_spawn",
+   "fanout_checksum.no-body.carat_scope_close: line 52 no body for callee carat_scope_close"
+  ]
+ },
+ {
+  "module": "fanout",
+  "claim": "fanout_fnv1a64",
+  "kind": "total",
+  "grade": "checked",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound, objects <= 1 TiB); bounded to lengths <= 64 (a loop without an invariant)",
+  "seconds": 8.14,
+  "datum": "34bda0dc1128de34",
+  "habit": "ac0a7be60d4522a2",
+  "failures": []
+ }
+]

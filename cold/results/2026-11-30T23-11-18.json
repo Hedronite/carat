@@ -1,0 +1,213 @@
+[
+ {
+  "model": "claude-haiku-5-5",
+  "task": "ringbuf",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 31,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   ringbuf.ringbuf_invariant:establish  (0.05s)\nproven   ringbuf.ringbuf_invariant:preserve  (0.05s)\nrefuted  ringbuf.ringbuf_push  (0.08s)  ringbuf_push.overflow.1: line 12 arithmetic overflow on unsigned + in r->_head + r->_len | ringbuf_push.array_bounds.1: line 16 array._slot dynamic object upper bound in r->_slot[(signed long int)tail] | ringbuf_push.overflow.3: line 16 arithmetic overflow on unsigned to signed type conversion in (signed long int)tail\nrefuted  ringbuf.ringbuf_pop  (0.06s)  ringbuf_pop.array_bounds.1: line 25 array._slot dynamic object upper bound in r->_slot[(signed long int)r->_head] | ringbuf_pop.overflow.1: line 25 arithmetic overflow on unsigned to signed type conversion in (signed long int)r->_head | ringbuf_pop.overflow.2: line 26 arithmetic overflow on unsigned + in r->_head + (unsigned long int)1\nproven   ringbuf.ringbuf_len  (0.05s)"
+ },
+ {
+  "model": "claude-haiku-5-5",
+  "task": "hhmm",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 25,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   hhmm.hhmm_parse  (0.08s)"
+ },
+ {
+  "model": "claude-haiku-5-5",
+  "task": "sumsq",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 18,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": ""
+ },
+ {
+  "model": "claude-haiku-5-5",
+  "task": "greet",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 8,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": ""
+ },
+ {
+  "model": "claude-haiku-5-5",
+  "task": "movavg",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "check",
+    "ok": false,
+    "seconds": 23,
+    "feedback": "calx check:\nerror CALX-FFI-001 movavg::movavg_init: __memset_chk has no datum (no entry in the libc types table)\n      patch: add the function to the foreign datum table, or wrap it in a capability"
+   },
+   {
+    "attempt": 1,
+    "stage": "green",
+    "ok": true,
+    "seconds": 10,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": false,
+  "tries": 2,
+  "prove": "refuted  movavg.movavg_add  (0.07s)  movavg_add.array_bounds.1: line 17 array._buf dynamic object upper bound in m->_buf[(signed long int)m->_head] | movavg_add.overflow.1: line 19 arithmetic overflow on unsigned + in m->_count + 1u | movavg_add.array_bounds.2: line 21 array._buf dynamic object upper bound in m->_buf[(signed long int)m->_head] | movavg_add.overflow.2: line 22 arithmetic overflow on unsigned + in m->_head + 1u"
+ },
+ {
+  "model": "claude-haiku-5-5",
+  "task": "fanout",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 23,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": ""
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "ringbuf",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 15,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   ringbuf.ringbuf_invariant:establish  (0.06s)\nproven   ringbuf.ringbuf_invariant:preserve  (0.06s)\nproven   ringbuf.ringbuf_push  (0.06s)\nproven   ringbuf.ringbuf_pop  (0.06s)\nproven   ringbuf.ringbuf_len  (0.05s)"
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "hhmm",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 15,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   hhmm.hhmm_parse  (0.08s)"
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "sumsq",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 11,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": ""
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "greet",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 9,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": ""
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "movavg",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 14,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   movavg.movavg_add  (0.71s)"
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "fanout",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 14,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": ""
+ }
+]

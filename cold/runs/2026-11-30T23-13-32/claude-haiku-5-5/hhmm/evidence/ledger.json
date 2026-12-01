@@ -1,0 +1,13 @@
+[
+ {
+  "module": "hhmm",
+  "claim": "hhmm_parse",
+  "kind": "total",
+  "grade": "proven",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound)",
+  "seconds": 0.08,
+  "datum": "8d824810c40e3609",
+  "habit": "0624b660a5664784",
+  "failures": []
+ }
+]

@@ -1,0 +1,18 @@
+[
+ {
+  "module": "movavg",
+  "claim": "movavg_add",
+  "kind": "total",
+  "grade": "refuted",
+  "route": "cbmc 6.11 (bit-precise, loops fully unwound)",
+  "seconds": 0.08,
+  "datum": "9b185ecb6eb74482",
+  "habit": "26dddf886313c1fe",
+  "failures": [
+   "movavg_add.array_bounds.1: line 17 array._buf dynamic object upper bound in m->_buf[(signed long int)m->_head]",
+   "movavg_add.overflow.1: line 19 arithmetic overflow on unsigned + in m->_count + 1u",
+   "movavg_add.array_bounds.2: line 21 array._buf dynamic object upper bound in m->_buf[(signed long int)m->_head]",
+   "movavg_add.overflow.2: line 22 arithmetic overflow on unsigned + in m->_head + 1u"
+  ]
+ }
+]

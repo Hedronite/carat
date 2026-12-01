@@ -1,0 +1,486 @@
+[
+ {
+  "model": "claude-haiku-5-5",
+  "task": "ringbuf",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 29,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   ringbuf.ringbuf_invariant:establish  (0.13s)\nproven   ringbuf.ringbuf_invariant:preserve  (0.2s)\nproven   ringbuf.ringbuf_push  (0.16s)\nproven   ringbuf.ringbuf_pop  (0.13s)\nproven   ringbuf.ringbuf_len  (0.14s)",
+  "claims": true,
+  "proven_at_green": false,
+  "prove_rounds": [
+   {
+    "round": 0,
+    "green": true,
+    "stage": "green",
+    "all_proven": true
+   }
+  ],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-haiku-5-5",
+  "task": "hhmm",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 24,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   hhmm.hhmm_parse  (0.21s)",
+  "claims": true,
+  "proven_at_green": true,
+  "prove_rounds": [],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-haiku-5-5",
+  "task": "sumsq",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 22,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "",
+  "claims": false,
+  "proven_at_green": null,
+  "prove_rounds": [],
+  "proven_final": null,
+  "final_green": true
+ },
+ {
+  "model": "claude-haiku-5-5",
+  "task": "greet",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 14,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "",
+  "claims": false,
+  "proven_at_green": null,
+  "prove_rounds": [],
+  "proven_final": null,
+  "final_green": true
+ },
+ {
+  "model": "claude-haiku-5-5",
+  "task": "movavg",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 26,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   movavg.movavg_add  (0.16s)",
+  "claims": true,
+  "proven_at_green": false,
+  "prove_rounds": [
+   {
+    "round": 0,
+    "green": true,
+    "stage": "green",
+    "all_proven": true
+   }
+  ],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-haiku-5-5",
+  "task": "fanout",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 29,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "",
+  "claims": false,
+  "proven_at_green": null,
+  "prove_rounds": [],
+  "proven_final": null,
+  "final_green": true
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "ringbuf",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 38,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   ringbuf.law_ringbuf_init_empties  (0.16s)\nproven   ringbuf.law_ringbuf_push_len  (0.14s)\nproven   ringbuf.law_ringbuf_pop_len  (0.15s)\nproven   ringbuf.law_ringbuf_order_from_empty  (1.19s)\nproven   ringbuf.law_ringbuf_push_keeps_front  (0.49s)\nproven   ringbuf.law_ringbuf_push_behind_one  (0.39s)\nproven   ringbuf.ringbuf_invariant:establish  (0.12s)\nproven   ringbuf.ringbuf_invariant:preserve  (0.15s)\nproven   ringbuf.ringbuf_init  (0.09s)\nproven   ringbuf.ringbuf_push  (0.13s)\nproven   ringbuf.ringbuf_pop  (0.1s)\nproven   ringbuf.ringbuf_len  (0.11s)",
+  "claims": true,
+  "proven_at_green": false,
+  "prove_rounds": [
+   {
+    "round": 0,
+    "green": true,
+    "stage": "green",
+    "all_proven": true
+   }
+  ],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "hhmm",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 27,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   hhmm.law_hhmm_bad_length  (0.21s)\nproven   hhmm.law_hhmm_five_bytes  (0.23s)\nproven   hhmm.hhmm_parse  (0.08s)",
+  "claims": true,
+  "proven_at_green": true,
+  "prove_rounds": [],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "sumsq",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 22,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   sumsq.law_sumsq_empty  (0.08s)",
+  "claims": true,
+  "proven_at_green": false,
+  "prove_rounds": [
+   {
+    "round": 0,
+    "green": true,
+    "stage": "green",
+    "all_proven": true
+   }
+  ],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "greet",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 9,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "",
+  "claims": false,
+  "proven_at_green": null,
+  "prove_rounds": [],
+  "proven_final": null,
+  "final_green": true
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "movavg",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 23,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   movavg.law_movavg_first  (0.06s)\nproven   movavg.law_movavg_pair  (0.07s)\nproven   movavg.law_movavg_window  (0.11s)\nproven   movavg.movavg_init  (0.06s)\nproven   movavg.movavg_add  (0.72s)",
+  "claims": true,
+  "proven_at_green": false,
+  "prove_rounds": [
+   {
+    "round": 0,
+    "green": true,
+    "stage": "green",
+    "all_proven": true
+   }
+  ],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "fanout",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 24,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   fanout.law_fanout_empty  (0.08s)\nproven   fanout.law_fanout_too_many  (0.08s)",
+  "claims": true,
+  "proven_at_green": false,
+  "prove_rounds": [
+   {
+    "round": 0,
+    "green": true,
+    "stage": "green",
+    "all_proven": false
+   },
+   {
+    "round": 1,
+    "green": true,
+    "stage": "green",
+    "all_proven": true
+   }
+  ],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-opus-5-5",
+  "task": "ringbuf",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 59,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   ringbuf.law_ringbuf_init_is_empty  (0.12s)\nproven   ringbuf.law_ringbuf_push_pop_single  (0.15s)\nproven   ringbuf.law_ringbuf_fifo_order  (0.17s)\nproven   ringbuf.law_ringbuf_full_push_fails  (0.26s)\nproven   ringbuf.law_ringbuf_fifo_after_wrap  (46.33s)\nproven   ringbuf.ringbuf_invariant:establish  (0.13s)\nproven   ringbuf.ringbuf_invariant:preserve  (193.61s)\nproven   ringbuf.ringbuf_init  (65.52s)\nproven   ringbuf.ringbuf_push  (56.31s)\nproven   ringbuf.ringbuf_pop  (37.68s)\nproven   ringbuf.ringbuf_len  (49.47s)",
+  "claims": true,
+  "proven_at_green": false,
+  "prove_rounds": [
+   {
+    "round": 0,
+    "green": true,
+    "stage": "green",
+    "all_proven": true
+   }
+  ],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-opus-5-5",
+  "task": "hhmm",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 32,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   hhmm.law_hhmm_parse_bounded  (0.13s)\nproven   hhmm.law_hhmm_parse_reference  (0.12s)\nproven   hhmm.hhmm_parse  (0.13s)",
+  "claims": true,
+  "proven_at_green": false,
+  "prove_rounds": [
+   {
+    "round": 0,
+    "green": true,
+    "stage": "green",
+    "all_proven": true
+   }
+  ],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-opus-5-5",
+  "task": "sumsq",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 35,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   sumsq.law_sumsq_square_fits  (0.18s)\nproven   sumsq.law_sumsq_chunk_past_end  (11.7s)\nproven   sumsq.law_sumsq_chunk_empty  (0.15s)\nassumed  sumsq.law_sumsq_chunk_single  (1467.17s)  converting SSA Running propositional reduction SAT checker: instance is SATISFIABLE Running propositional reduction \nproven   sumsq.law_sumsq_chunk_pair  (65.53s)\nassumed  sumsq.law_sumsq_chunk_nine  (5311.67s)  converting SSA Running propositional reduction SAT checker: instance is SATISFIABLE Running propositional reduction",
+  "claims": true,
+  "proven_at_green": false,
+  "prove_rounds": [
+   {
+    "round": 0,
+    "green": true,
+    "stage": "green",
+    "all_proven": false
+   },
+   {
+    "round": 1,
+    "green": true,
+    "stage": "green",
+    "all_proven": false
+   }
+  ],
+  "proven_final": false,
+  "final_green": true
+ },
+ {
+  "model": "claude-opus-5-5",
+  "task": "greet",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 12,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "",
+  "claims": false,
+  "proven_at_green": null,
+  "prove_rounds": [],
+  "proven_final": null,
+  "final_green": true
+ },
+ {
+  "model": "claude-opus-5-5",
+  "task": "movavg",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 59,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   movavg.law_movavg_first_is_sample  (0.09s)\nproven   movavg.law_movavg_two_samples  (0.1s)\nproven   movavg.law_movavg_three_samples  (0.18s)\nproven   movavg.law_movavg_constant  (1055.82s)\nproven   movavg.law_movavg_window  (2.86s)\nproven   movavg.law_movavg_count_steps  (6.37s)\nproven   movavg.law_movavg_init_empty  (0.14s)\nproven   movavg.movavg_invariant:establish  (0.12s)\nproven   movavg.movavg_invariant:preserve  (5.63s)\nproven   movavg.movavg_init  (5.34s)\nproven   movavg.movavg_add  (5.49s)\nproven   movavg.movavg_count  (5.39s)",
+  "claims": true,
+  "proven_at_green": true,
+  "prove_rounds": [],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-opus-5-5",
+  "task": "fanout",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 44,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   fanout.law_fanout_fnv_empty  (0.16s)\nproven   fanout.law_fanout_fnv_one_byte  (0.18s)\nproven   fanout.law_fanout_fnv_two_bytes  (13.58s)\nproven   fanout.law_fanout_empty_is_zero  (0.14s)\nrefuted  fanout.law_fanout_single_is_hash  (0.16s)  fanout_checksum.no-body.carat_scope_open: line 48 no body for callee carat_scope_open | fanout_checksum.no-body.carat_scope_spawn: line 50 no body for callee carat_scope_spawn | fanout_checksum.no-body.carat_scope_close: line 52 no body for callee carat_scope_close\nrefuted  fanout.law_fanout_pair_is_sum  (26.75s)  fanout_checksum.no-body.carat_scope_open: line 48 no body for callee carat_scope_open | fanout_checksum.no-body.carat_scope_spawn: line 50 no body for callee carat_scope_spawn | fanout_checksum.no-body.carat_scope_close: line 52 no body for callee carat_scope_close\nrefuted  fanout.law_fanout_order_free  (22.13s)  fanout_checksum.no-body.carat_scope_open: line 48 no body for callee carat_scope_open | fanout_checksum.no-body.carat_scope_spawn: line 50 no body for callee carat_scope_spawn | fanout_checksum.no-body.carat_scope_close: line 52 no body for callee carat_scope_close\nrefuted  fanout.law_fanout_empty_buffer_counts  (0.16s)  fanout_checksum.no-body.carat_scope_open: line 48 no body for callee carat_scope_open | fanout_checksum.no-body.carat_scope_spawn: line 50 no body for callee carat_scope_spawn | fanout_checksum.no-body.carat_scope_close: line 52 no body for callee carat_scope_close\nchecked  fanout.fanout_fnv1a64  (8.14s)",
+  "claims": true,
+  "proven_at_green": false,
+  "prove_rounds": [
+   {
+    "round": 0,
+    "green": true,
+    "stage": "green",
+    "all_proven": false
+   },
+   {
+    "round": 1,
+    "green": true,
+    "stage": "green",
+    "all_proven": false
+   }
+  ],
+  "proven_final": false,
+  "final_green": true
+ }
+]

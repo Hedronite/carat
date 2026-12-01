@@ -1,0 +1,419 @@
+[
+ {
+  "model": "claude-haiku-5-5",
+  "task": "ringbuf",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 27,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   ringbuf.ringbuf_invariant:establish  (0.06s)\nproven   ringbuf.ringbuf_invariant:preserve  (0.08s)\nproven   ringbuf.ringbuf_push  (0.07s)\nproven   ringbuf.ringbuf_pop  (0.06s)\nproven   ringbuf.ringbuf_len  (0.06s)",
+  "claims": true,
+  "proven_at_green": false,
+  "prove_rounds": [
+   {
+    "round": 0,
+    "green": true,
+    "stage": "green",
+    "all_proven": true
+   }
+  ],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-haiku-5-5",
+  "task": "hhmm",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 23,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   hhmm.hhmm_parse  (0.08s)",
+  "claims": true,
+  "proven_at_green": true,
+  "prove_rounds": [],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-haiku-5-5",
+  "task": "sumsq",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 20,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "",
+  "claims": false,
+  "proven_at_green": null,
+  "prove_rounds": [],
+  "proven_final": null,
+  "final_green": true
+ },
+ {
+  "model": "claude-haiku-5-5",
+  "task": "greet",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 11,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "",
+  "claims": false,
+  "proven_at_green": null,
+  "prove_rounds": [],
+  "proven_final": null,
+  "final_green": true
+ },
+ {
+  "model": "claude-haiku-5-5",
+  "task": "movavg",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 15,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   movavg.movavg_add  (0.59s)",
+  "claims": true,
+  "proven_at_green": false,
+  "prove_rounds": [
+   {
+    "round": 0,
+    "green": true,
+    "stage": "green",
+    "all_proven": true
+   }
+  ],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-haiku-5-5",
+  "task": "fanout",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 24,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "",
+  "claims": false,
+  "proven_at_green": null,
+  "prove_rounds": [],
+  "proven_final": null,
+  "final_green": true
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "ringbuf",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 20,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   ringbuf.ringbuf_invariant:establish  (0.06s)\nproven   ringbuf.ringbuf_invariant:preserve  (0.08s)\nproven   ringbuf.ringbuf_push  (0.06s)\nproven   ringbuf.ringbuf_pop  (0.06s)\nproven   ringbuf.ringbuf_len  (0.06s)",
+  "claims": true,
+  "proven_at_green": true,
+  "prove_rounds": [],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "hhmm",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 15,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   hhmm.hhmm_parse  (0.09s)",
+  "claims": true,
+  "proven_at_green": true,
+  "prove_rounds": [],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "sumsq",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 12,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "",
+  "claims": false,
+  "proven_at_green": null,
+  "prove_rounds": [],
+  "proven_final": null,
+  "final_green": true
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "greet",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 9,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "",
+  "claims": false,
+  "proven_at_green": null,
+  "prove_rounds": [],
+  "proven_final": null,
+  "final_green": true
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "movavg",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 16,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   movavg.movavg_add  (0.59s)",
+  "claims": true,
+  "proven_at_green": true,
+  "prove_rounds": [],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-sonnet-5-5",
+  "task": "fanout",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 15,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "",
+  "claims": false,
+  "proven_at_green": null,
+  "prove_rounds": [],
+  "proven_final": null,
+  "final_green": true
+ },
+ {
+  "model": "claude-opus-5-5",
+  "task": "ringbuf",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 25,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   ringbuf.ringbuf_invariant:establish  (0.06s)\nproven   ringbuf.ringbuf_invariant:preserve  (0.08s)\nproven   ringbuf.ringbuf_init  (0.06s)\nproven   ringbuf.ringbuf_push  (0.06s)\nproven   ringbuf.ringbuf_pop  (0.06s)\nproven   ringbuf.ringbuf_len  (0.06s)",
+  "claims": true,
+  "proven_at_green": false,
+  "prove_rounds": [
+   {
+    "round": 0,
+    "green": true,
+    "stage": "green",
+    "all_proven": true
+   }
+  ],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-opus-5-5",
+  "task": "hhmm",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 19,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   hhmm.hhmm_parse  (0.31s)",
+  "claims": true,
+  "proven_at_green": true,
+  "prove_rounds": [],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-opus-5-5",
+  "task": "sumsq",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 25,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "",
+  "claims": false,
+  "proven_at_green": null,
+  "prove_rounds": [],
+  "proven_final": null,
+  "final_green": true
+ },
+ {
+  "model": "claude-opus-5-5",
+  "task": "greet",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 9,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "",
+  "claims": false,
+  "proven_at_green": null,
+  "prove_rounds": [],
+  "proven_final": null,
+  "final_green": true
+ },
+ {
+  "model": "claude-opus-5-5",
+  "task": "movavg",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 28,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "proven   movavg.movavg_init  (0.06s)\nproven   movavg.movavg_add  (0.07s)",
+  "claims": true,
+  "proven_at_green": true,
+  "prove_rounds": [],
+  "proven_final": true,
+  "final_green": true
+ },
+ {
+  "model": "claude-opus-5-5",
+  "task": "fanout",
+  "attempts": [
+   {
+    "attempt": 0,
+    "stage": "green",
+    "ok": true,
+    "seconds": 23,
+    "feedback": ""
+   }
+  ],
+  "green": true,
+  "first_pass": true,
+  "tries": 1,
+  "prove": "",
+  "claims": false,
+  "proven_at_green": null,
+  "prove_rounds": [],
+  "proven_final": null,
+  "final_green": true
+ }
+]
