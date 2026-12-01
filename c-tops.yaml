@@ -12,6 +12,8 @@ baseline: c-tops-baseline.json
 toolchain:
   cc: clang
   pin: "Apple clang version 21.0.0"   # hygiene fails when `clang --version` disagrees
+  analysis_cc: /opt/homebrew/opt/llvm@23/bin/clang
+  analysis_pin: "Homebrew clang version 23.1.6"
   std: c23
 
 modules:                 # one class per module; main.c is the binary entry, not a module

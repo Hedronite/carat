@@ -99,8 +99,9 @@ static inline carat_instant carat_add_secs(carat_instant t, uint64_t s) {
   return t;
 }
 
-/* Instant + nanoseconds (< 1 s): checked (a guard). */
+/* Instant + nanoseconds (< 1 s): checked (a guard); traps if ns >= CARAT_NS_PER_SEC. */
 static inline carat_instant carat_add_ns(carat_instant t, uint32_t ns) {
+  if (ns >= CARAT_NS_PER_SEC) __builtin_trap();
   uint32_t n = t.nsec + ns;
   if (n >= CARAT_NS_PER_SEC) {
     t.sec += 1;

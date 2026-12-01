@@ -1,0 +1,478 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hedronite.com/schemas/carat.facts.v1.schema.json",
+  "title": "carat.facts/1",
+  "description": "Single-pass C23 AST, preprocessor, and LLVM IR facts emitted per translation unit for the Carat judge and C-TOPS gate.",
+  "type": "object",
+  "required": [
+    "schema",
+    "module",
+    "file",
+    "toolchain",
+    "habit_hash",
+    "functions",
+    "declarations",
+    "bodies",
+    "records",
+    "globals",
+    "datum",
+    "macros",
+    "preprocessor",
+    "claims",
+    "diagnostics"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "carat.facts/1" },
+    "module": { "type": "string", "minLength": 1 },
+    "file": { "type": "string", "minLength": 1 },
+    "header": { "type": ["string", "null"] },
+    "habit_hash": { "type": "string", "pattern": "^[0-9a-f]{16,64}$" },
+    "toolchain": {
+      "type": "object",
+      "required": ["clang_version", "llvm_version", "std", "flags"],
+      "additionalProperties": false,
+      "properties": {
+        "clang_version": { "type": "string" },
+        "llvm_version": { "type": "string" },
+        "std": { "type": "string" },
+        "flags": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "functions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "key",
+          "linkage",
+          "defined",
+          "file",
+          "annotations",
+          "return_type",
+          "params",
+          "calls",
+          "fn_refs",
+          "indirect_calls",
+          "atomics",
+          "trap_sites",
+          "variable_copies",
+          "inline_asm",
+          "dyn_stack_allocs",
+          "complexity",
+          "body_range"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "key": { "type": "string" },
+          "linkage": { "enum": ["external", "internal"] },
+          "defined": { "type": "boolean" },
+          "file": { "type": "string" },
+          "annotations": { "type": "array", "items": { "type": "string" } },
+          "return_type": { "$ref": "#/$defs/type_ref" },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "type"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "type": { "$ref": "#/$defs/type_ref" },
+                "array_len": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "calls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["callee", "line", "in_loop", "const_len", "size_arg_has_nonconst_mul", "realloc_self_assign"],
+              "additionalProperties": false,
+              "properties": {
+                "callee": { "type": "string" },
+                "line": { "type": "integer", "minimum": 0 },
+                "in_loop": { "type": "boolean" },
+                "const_len": { "type": ["boolean", "null"] },
+                "size_arg_has_nonconst_mul": { "type": "boolean" },
+                "realloc_self_assign": { "type": "boolean" },
+                "callback_args": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["fn", "fn_param_type", "ctx_arg_type"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "fn": { "type": "string" },
+                      "fn_param_type": { "$ref": "#/$defs/type_ref" },
+                      "ctx_arg_type": { "$ref": "#/$defs/type_ref" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "fn_refs": { "type": "array", "items": { "type": "string" } },
+          "indirect_calls": { "type": "integer", "minimum": 0 },
+          "atomics": { "type": "integer", "minimum": 0 },
+          "trap_sites": { "type": "integer", "minimum": 0 },
+          "variable_copies": { "type": "integer", "minimum": 0 },
+          "inline_asm": { "type": "integer", "minimum": 0 },
+          "dyn_stack_allocs": { "type": "integer", "minimum": 0 },
+          "complexity": { "type": "integer", "minimum": 1 },
+          "body_range": {
+            "type": ["object", "null"],
+            "required": ["file", "start_line", "start_col", "end_line"],
+            "additionalProperties": false,
+            "properties": {
+              "file": { "type": "string" },
+              "start_line": { "type": "integer", "minimum": 1 },
+              "start_col": { "type": "integer", "minimum": 1 },
+              "end_line": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "declarations": {
+      "type": "array",
+      "description": "Non-implicit FunctionDecl prototypes in project files (for CARAT-LINK-002 and CARAT-I-002).",
+      "items": {
+        "type": "object",
+        "required": ["name", "file", "line", "linkage", "return_type", "params"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "file": { "type": "string" },
+          "line": { "type": "integer", "minimum": 0 },
+          "linkage": { "enum": ["external", "internal"] },
+          "return_type": { "$ref": "#/$defs/type_ref" },
+          "params": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/type_ref" }
+          }
+        }
+      }
+    },
+    "bodies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["fn", "file", "node_kinds", "casts", "member_accesses", "inits", "local_vars", "null_macro_uses"],
+        "additionalProperties": false,
+        "properties": {
+          "fn": { "type": "string" },
+          "file": { "type": "string" },
+          "node_kinds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind", "line"],
+              "additionalProperties": false,
+              "properties": {
+                "kind": { "type": "string" },
+                "line": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "casts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["expr_kind", "cast_kind", "from", "to", "line", "from_is_zero_literal"],
+              "additionalProperties": false,
+              "properties": {
+                "expr_kind": { "enum": ["ImplicitCastExpr", "CStyleCastExpr", "Other"] },
+                "cast_kind": { "type": "string" },
+                "from": { "$ref": "#/$defs/type_ref" },
+                "to": { "$ref": "#/$defs/type_ref" },
+                "line": { "type": "integer", "minimum": 0 },
+                "from_is_zero_literal": { "type": "boolean" }
+              }
+            }
+          },
+          "member_accesses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["field", "record_id", "record_name", "base_type", "line"],
+              "additionalProperties": false,
+              "properties": {
+                "field": { "type": "string" },
+                "record_id": { "type": "string" },
+                "record_name": { "type": ["string", "null"] },
+                "base_type": { "$ref": "#/$defs/type_ref" },
+                "line": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "inits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind", "type", "line"],
+              "additionalProperties": false,
+              "properties": {
+                "kind": { "enum": ["InitListExpr", "ImplicitValueInitExpr"] },
+                "type": { "$ref": "#/$defs/type_ref" },
+                "line": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "local_vars": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "storage", "type", "has_init", "line"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "storage": { "enum": ["auto", "static", "extern"] },
+                "type": { "$ref": "#/$defs/type_ref" },
+                "has_init": { "type": "boolean" },
+                "line": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "null_macro_uses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["line", "file"],
+              "additionalProperties": false,
+              "properties": {
+                "line": { "type": "integer", "minimum": 1 },
+                "file": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "tag", "is_anonymous", "decl_file", "size_bytes", "align_bytes", "padding_bytes", "fields"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": ["string", "null"] },
+          "typedef_names": { "type": "array", "items": { "type": "string" } },
+          "tag": { "enum": ["struct", "union"] },
+          "is_anonymous": { "type": "boolean" },
+          "decl_file": { "type": "string" },
+          "decl_line": { "type": "integer", "minimum": 0 },
+          "size_bytes": { "type": "integer", "minimum": 0 },
+          "align_bytes": { "type": "integer", "minimum": 0 },
+          "padding_bytes": { "type": "integer", "minimum": 0 },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "type", "is_private", "line"],
+              "additionalProperties": false,
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "type": { "$ref": "#/$defs/type_ref" },
+                "array_len": { "type": ["string", "null"] },
+                "is_private": { "type": "boolean" },
+                "line": { "type": "integer", "minimum": 0 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "globals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "file", "line", "linkage", "type", "has_init", "fn_refs", "casts", "inits"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "file": { "type": "string" },
+          "line": { "type": "integer", "minimum": 0 },
+          "linkage": { "enum": ["external", "internal"] },
+          "type": { "$ref": "#/$defs/type_ref" },
+          "has_init": { "type": "boolean" },
+          "fn_refs": { "type": "array", "items": { "type": "string" } },
+          "casts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["expr_kind", "cast_kind", "from", "to", "line", "from_is_zero_literal"],
+              "additionalProperties": false,
+              "properties": {
+                "expr_kind": { "enum": ["ImplicitCastExpr", "CStyleCastExpr", "Other"] },
+                "cast_kind": { "type": "string" },
+                "from": { "$ref": "#/$defs/type_ref" },
+                "to": { "$ref": "#/$defs/type_ref" },
+                "line": { "type": "integer", "minimum": 0 },
+                "from_is_zero_literal": { "type": "boolean" }
+              }
+            }
+          },
+          "inits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind", "type", "line"],
+              "additionalProperties": false,
+              "properties": {
+                "kind": { "enum": ["InitListExpr", "ImplicitValueInitExpr"] },
+                "type": { "$ref": "#/$defs/type_ref" },
+                "line": { "type": "integer", "minimum": 0 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "datum": {
+      "type": "object",
+      "required": ["header", "hash", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "header": { "type": ["string", "null"] },
+        "hash": { "type": ["string", "null"] },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key", "hash", "canonical"],
+            "additionalProperties": false,
+            "properties": {
+              "key": { "type": "string" },
+              "hash": { "type": "string", "pattern": "^[0-9a-f]{16,64}$" },
+              "canonical": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "macros": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "file", "line", "is_function_like", "params", "variadic", "body"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "file": { "type": "string" },
+          "line": { "type": "integer", "minimum": 1 },
+          "is_function_like": { "type": "boolean" },
+          "params": { "type": "array", "items": { "type": "string" } },
+          "variadic": { "type": "boolean" },
+          "body": { "type": "string" }
+        }
+      }
+    },
+    "preprocessor": {
+      "type": "object",
+      "required": ["include_guard", "header_conditionals", "includes", "feature_test_macros"],
+      "additionalProperties": false,
+      "properties": {
+        "include_guard": { "type": "boolean" },
+        "header_conditionals": { "type": "integer", "minimum": 0 },
+        "includes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "line", "target", "is_angled"],
+            "additionalProperties": false,
+            "properties": {
+              "file": { "type": "string" },
+              "line": { "type": "integer", "minimum": 1 },
+              "target": { "type": "string" },
+              "is_angled": { "type": "boolean" }
+            }
+          }
+        },
+        "feature_test_macros": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "file", "line"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "file": { "type": "string" },
+              "line": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "claims": {
+      "type": "object",
+      "required": ["laws", "invariants", "generators", "totals", "evidence_floor"],
+      "additionalProperties": false,
+      "properties": {
+        "laws": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "status", "params"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "status": { "type": "string" },
+              "params": { "type": "array", "items": { "$ref": "#/$defs/type_ref" } }
+            }
+          }
+        },
+        "invariants": { "type": "array", "items": { "type": "string" } },
+        "generators": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "params"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "params": { "type": "array", "items": { "$ref": "#/$defs/type_ref" } }
+            }
+          }
+        },
+        "totals": { "type": "array", "items": { "type": "string" } },
+        "evidence_floor": { "type": ["string", "null"] }
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "description": "Raw clang compiler diagnostics emitted under the pinned warning flags (for CARAT-CC-001).",
+      "items": {
+        "type": "object",
+        "required": ["severity", "message", "file", "line"],
+        "additionalProperties": false,
+        "properties": {
+          "severity": { "enum": ["error", "warning", "note"] },
+          "message": { "type": "string" },
+          "file": { "type": "string" },
+          "line": { "type": "integer", "minimum": 0 },
+          "flag": { "type": ["string", "null"] }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "type_ref": {
+      "type": "object",
+      "required": ["written", "canonical"],
+      "additionalProperties": false,
+      "properties": {
+        "written": { "type": "string" },
+        "canonical": { "type": "string" },
+        "is_pointer": { "type": "boolean" },
+        "is_const": { "type": "boolean" },
+        "is_volatile": { "type": "boolean" },
+        "record_id": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

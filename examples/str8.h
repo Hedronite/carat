@@ -1,5 +1,6 @@
 /* str8.h: DATUM. Non-owning byte slices (C-POIRE, Optimal): O(1) slicing, binary-safe,
- * no terminator scans. Two registers wide under SysV and Windows ABIs. */
+ * no terminator scans. Two registers wide under SysV and Windows ABIs.
+ * The bytes in [0..len) are the value; .data of an empty slice (len == 0) is unspecified. */
 #ifndef STR8_H
 #define STR8_H
 

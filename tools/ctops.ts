@@ -414,7 +414,13 @@ async function spec() {
     for (const m of src.matchAll(/^\s*#\s*include\s+"([^"]+)"/gm)) {
       for (const d of ["include", "examples"]) {
         const p = join(d, m[1]!);
-        if (existsSync(p)) depsOf(p, seen);
+        if (existsSync(p)) {
+          depsOf(p, seen);
+          if (d === "include" && p.endsWith(".h")) {
+            const rtC = join("src", basename(p, ".h") + ".c");
+            if (existsSync(rtC)) depsOf(rtC, seen);
+          }
+        }
       }
     }
     return [...seen].sort();
