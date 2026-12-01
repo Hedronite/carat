@@ -162,8 +162,9 @@ function annValue(f: Fn, prefix: string): string | undefined {
   return a === undefined ? undefined : a.slice(prefix.length);
 }
 const has = (f: Fn, a: string) => f.ann.includes(a);
-const boundary = (f: Fn) =>
+const hasBoundaryAnn = (f: Fn) =>
   f.ann.some((a) => a.startsWith("carat:lib:") || a.startsWith("carat:capability:"));
+const boundary = (f: Fn) => !f.internal && hasBoundaryAnn(f);
 function declaredCost(f: Fn): Partial<Record<CostKind, number>> {
   const spec = annValue(f, "carat:cost:");
   const out: Partial<Record<CostKind, number>> = {};
@@ -288,6 +289,8 @@ const note = (d: Omit<Diag, "severity">) => diags.push({ ...d, severity: "note" 
 const fmtN = (n: number) => (n === INF ? "unbounded" : String(n));
 
 function checkFn(p: Program, f: Fn) {
+  if (f.internal && hasBoundaryAnn(f))
+    err({ code: "CARAT-ALLOW-001", module: f.module, fn: f.name, message: `static function '${f.name}' cannot declare CARAT_LIB or CARAT_CAPABILITY: boundaries must live in the datum`, patch: `remove the boundary annotation, or declare a reviewed public boundary in the datum` });
   if (boundary(f)) return;
   const m = p.measure(f);
   const isMain = f.name === "main";
@@ -373,8 +376,8 @@ const CAST_EXPLICIT = new Set([
   "IntegralCast", "NoOp", "ToVoid", "IntegralToFloating", "FloatingCast", "FloatingToIntegral",
   "IntegralToBoolean", "NullToPointer",
 ]);
-const VOIDP = /^(const\s+)?(volatile\s+)?void\s*\*\s*(const\s*)?$/;
-const BYTEP = /^(const\s+)?(void|char|unsigned char|signed char|uint8_t|int8_t)\s*\*\s*(const\s*)?$/;
+const VOIDP = /^(const\s+)?(volatile\s+)?void\s*\*\s*(const\s*|restrict\s*|volatile\s*)*$/;
+const BYTEP = /^(const\s+)?(void|char|unsigned char|signed char|uint8_t|int8_t)\s*\*\s*(const\s*|restrict\s*|volatile\s*)*$/;
 function castAllowed(n: any): boolean {
   const k: string = n.castKind;
   const to: string = (n.type?.qualType ?? "").trim(), from: string = (n.inner?.[0]?.type?.qualType ?? "").trim();
@@ -398,38 +401,118 @@ function astRules(p: Program, file: string) {
     if (typeof loc.file === "string") lastFile = loc.file;
   };
   const projectFile = (f: string) => !f.startsWith("/");
+  const isRuntimeFile = (f: string) => f.startsWith("include/") || f.startsWith("src/");
   const ownerOf = (t: string) => (t.startsWith("carat_") ? "carat" : t.split("_")[0]!);
-  const moduleOwner = (m: string) => (m.startsWith("carat") ? "carat" : m);
-  // Pass 1: which types have private ('_') fields.
-  const recPrivate = new Map<string, boolean>();
-  const privateTypes = new Set<string>();
+  const moduleOwner = (m: string, f: string) => (isRuntimeFile(f) ? "carat" : m);
+  // Pass 1: resolve records, typedefs, field ownership, and transitive private containment.
+  type PrivOrigin = { owner: string; origin: string };
+  type RecInfo = { id: string; name?: string; anonKey?: string; fields: { id: string; name: string; qt: string; dqt: string }[]; directPriv: boolean };
+  const recs = new Map<string, RecInfo>();
+  const typedefs: { name: string; recId?: string; qt: string; dqt: string }[] = [];
   const findRecordId = (n: any): string | undefined => {
     if (!n || typeof n !== "object") return undefined;
     for (const k of ["ownedTagDecl", "decl"]) if (n[k]?.kind === "RecordDecl") return n[k].id;
     for (const ch of n.inner ?? []) { const r = findRecordId(ch); if (r) return r; }
     return undefined;
   };
+  let scanFile = file, scanLine = 0;
+  const scanTouch = (loc: any) => {
+    if (!loc || typeof loc !== "object") return;
+    for (const k of ["spellingLoc", "expansionLoc"]) scanTouch(loc[k]);
+    if (typeof loc.file === "string") scanFile = loc.file;
+    if (typeof loc.line === "number") scanLine = loc.line;
+  };
   const collect = (n: any) => {
     if (!n || typeof n !== "object") return;
-    if (n.kind === "RecordDecl" && n.inner) recPrivate.set(n.id, n.inner.some((f: any) => f.kind === "FieldDecl" && /^_[a-z]/.test(String(f.name ?? ""))));
+    scanTouch(n.loc); scanTouch(n.range?.begin);
+    if (n.kind === "RecordDecl" && n.inner) {
+      const fields = (n.inner as any[]).filter((f) => f.kind === "FieldDecl").map((f) => ({
+        id: String(f.id ?? ""), name: String(f.name ?? ""), qt: String(f.type?.qualType ?? ""), dqt: String(f.type?.desugaredQualType ?? ""),
+      }));
+      const anonKey = !n.name && typeof n.loc?.col === "number" ? `at ${scanFile}:${scanLine}:${n.loc.col}` : undefined;
+      recs.set(n.id, { id: n.id, name: n.name || undefined, anonKey, fields, directPriv: projectFile(scanFile) && fields.some((f) => f.name.startsWith("_")) });
+    }
+    if (n.kind === "TypedefDecl" && typeof n.name === "string") {
+      const recId = findRecordId(n);
+      if (recId && recs.has(recId) && !recs.get(recId)!.name) recs.get(recId)!.name = n.name;
+      typedefs.push({ name: n.name, recId, qt: String(n.type?.qualType ?? ""), dqt: String(n.type?.desugaredQualType ?? "") });
+    }
     for (const ch of n.inner ?? []) collect(ch);
   };
   collect(j);
-  const collectTypedefs = (n: any) => {
-    if (!n || typeof n !== "object") return;
-    if (n.kind === "TypedefDecl") { const id = findRecordId(n); if (id && recPrivate.get(id)) privateTypes.add(n.name); }
-    if (n.kind === "RecordDecl" && n.name && recPrivate.get(n.id)) privateTypes.add(n.name);
-    for (const ch of n.inner ?? []) collectTypedefs(ch);
+  const fieldOwner = new Map<string, { typeName: string; owner: string }>();
+  const directPrivate = new Map<string, PrivOrigin>();
+  const containsPrivate = new Map<string, PrivOrigin[]>();
+  const anonPrivate = new Map<string, PrivOrigin[]>();
+  const addPriv = (mp: Map<string, PrivOrigin[]>, k: string, items: PrivOrigin[]): boolean => {
+    const cur = mp.get(k) ?? [];
+    let changed = false;
+    for (const it of items) if (!cur.some((x) => x.owner === it.owner && x.origin === it.origin)) { cur.push(it); changed = true; }
+    if (cur.length) mp.set(k, cur);
+    return changed;
   };
-  collectTypedefs(j);
-  // A private type named in a qualType, owned by a module other than `here`.
-  const foreignPrivate = (qt: string | undefined, here: string) => {
-    if (!qt) return undefined;
-    for (const w of qt.replace(/[^\w]+/g, " ").split(" "))
-      if (privateTypes.has(w) && ownerOf(w) !== moduleOwner(here)) return w;
+  const wordsOf = (qt: string) => qt.replace(/[^\w]+/g, " ").split(" ").filter(Boolean);
+  for (const r of recs.values()) {
+    if (r.name) {
+      const own = ownerOf(r.name);
+      for (const f of r.fields) if (f.id) fieldOwner.set(f.id, { typeName: r.name, owner: own });
+      if (r.directPriv) {
+        directPrivate.set(r.name, { owner: own, origin: r.name });
+        addPriv(containsPrivate, r.name, [{ owner: own, origin: r.name }]);
+      }
+    }
+  }
+  // Fixed-point propagation across typedef aliases and enclosing structs/unions.
+  let dirty = true;
+  while (dirty) {
+    dirty = false;
+    for (const td of typedefs) {
+      const src = td.recId ? recs.get(td.recId) : undefined;
+      if (src?.name && directPrivate.has(src.name) && !directPrivate.has(td.name)) {
+        directPrivate.set(td.name, directPrivate.get(src.name)!); dirty = true;
+      }
+      if (src?.name && containsPrivate.has(src.name))
+        if (addPriv(containsPrivate, td.name, containsPrivate.get(src.name)!)) dirty = true;
+      if (src?.anonKey && anonPrivate.has(src.anonKey))
+        if (addPriv(containsPrivate, td.name, anonPrivate.get(src.anonKey)!)) dirty = true;
+      for (const w of [...wordsOf(td.qt), ...wordsOf(td.dqt)]) {
+        if (directPrivate.has(w) && !directPrivate.has(td.name)) { directPrivate.set(td.name, directPrivate.get(w)!); dirty = true; }
+        if (containsPrivate.has(w) && addPriv(containsPrivate, td.name, containsPrivate.get(w)!)) dirty = true;
+      }
+    }
+    for (const r of recs.values()) {
+      const found: PrivOrigin[] = [];
+      for (const f of r.fields) {
+        for (const w of [...wordsOf(f.qt), ...wordsOf(f.dqt)]) if (containsPrivate.has(w)) found.push(...containsPrivate.get(w)!);
+        for (const [ak, ps] of anonPrivate) if (f.qt.includes(ak) || f.dqt.includes(ak)) found.push(...ps);
+      }
+      if (found.length) {
+        if (r.name && addPriv(containsPrivate, r.name, found)) dirty = true;
+        if (r.anonKey && addPriv(anonPrivate, r.anonKey, found)) dirty = true;
+      }
+    }
+  }
+  const foreignPrivate = (typeObj: any, here: string, hereFile: string, directOnly = false): PrivOrigin | undefined => {
+    const qt = typeof typeObj === "string" ? typeObj : String(typeObj?.qualType ?? "");
+    const dqt = typeof typeObj === "string" ? "" : String(typeObj?.desugaredQualType ?? "");
+    if (!qt && !dqt) return undefined;
+    const myOwner = moduleOwner(here, hereFile);
+    for (const w of [...wordsOf(qt), ...wordsOf(dqt)]) {
+      if (directOnly) {
+        const dp = directPrivate.get(w);
+        if (dp && dp.owner !== myOwner) return dp;
+      } else {
+        for (const p0 of containsPrivate.get(w) ?? []) if (p0.owner !== myOwner) return p0;
+      }
+    }
+    if (!directOnly) {
+      for (const [ak, ps] of anonPrivate)
+        if (qt.includes(ak) || dqt.includes(ak))
+          for (const p0 of ps) if (p0.owner !== myOwner) return p0;
+    }
     return undefined;
   };
-  const isPtr = (qt: string | undefined) => !!qt && (/\*\s*(const\s*)?$/.test(qt.trim()) || /\(\*\)/.test(qt));
+  const isPtr = (qt: string | undefined) => !!qt && (/\*\s*(const\s*|restrict\s*|volatile\s*)*$/.test(qt.trim()) || /\(\s*\*/.test(qt));
   // ---- C-POIRE detectors (CC-04, CC-05, CC-08, CC-11, CC-23, CC-24, CC-30) ----
   let loops = 0;
   const strip = (x: any): any => { while (x && (x.kind === "ImplicitCastExpr" || x.kind === "ParenExpr")) x = x.inner?.[0]; return x; };
@@ -488,68 +571,77 @@ function astRules(p: Program, file: string) {
     touch(n.loc); touch(n.range?.begin); touch(n.range?.end);
     if (n.kind === "FunctionDecl" && n.inner?.some((c: any) => c.kind === "CompoundStmt")) {
       fnName = n.name; fnFile = lastFile;
-    } else if (n.kind === "FunctionDecl" && !n.isImplicit && lastFile.endsWith(".c") && projectFile(lastFile) && n.storageClass !== "static"
-      && typeof n.name === "string" && ownerOf(n.name) !== moduleOwner(moduleName(lastFile))) {
-      err({ code: "CARAT-LINK-002", module: mod, fn: n.name, message: `${moduleName(lastFile)}.c declares its own prototype of ${n.name}; C links by name, so a different signature here forges the call`, patch: `include ${ownerOf(n.name)}'s datum instead` });
+    } else if (n.kind === "FunctionDecl" && !n.isImplicit && projectFile(lastFile) && !isRuntimeFile(lastFile) && n.storageClass !== "static"
+      && typeof n.name === "string" && n.name !== "main" && ownerOf(n.name) !== moduleOwner(moduleName(lastFile), lastFile)) {
+      err({ code: "CARAT-LINK-002", module: mod, fn: n.name, message: `${lastFile} declares its own prototype of ${n.name}; C links by name, so a different signature here forges the call`, patch: `include ${ownerOf(n.name)}'s datum instead` });
     }
-    const inProject = fnFile && projectFile(fnFile);
-    const here = fnFile ? moduleName(fnFile) : "";
-    if (n.kind === "MemberExpr" && typeof n.name === "string" && n.name.startsWith("_") && inProject && fnFile) {
-      const baseT: string = (n.inner?.[0]?.type?.qualType ?? "").replace(/\bconst\b|\bstruct\b|\*/g, "").trim();
-      const owner = ownerOf(baseT);
+    const fileNow = fnFile ?? lastFile;
+    const inProject = projectFile(fileNow) && !fileNow.startsWith("include/");
+    const here = moduleName(fileNow);
+    const scopeName = fnName ?? "(file scope)";
+    if (n.kind === "MemberExpr" && typeof n.name === "string" && n.name.startsWith("_") && inProject) {
+      const fInfo = n.referencedMemberDecl ? fieldOwner.get(String(n.referencedMemberDecl)) : undefined;
+      const baseT: string = fInfo?.typeName ?? (n.inner?.[0]?.type?.qualType ?? "").replace(/\b(const|volatile|restrict|struct)\b|\*/g, "").trim();
+      const owner = fInfo?.owner ?? ownerOf(baseT);
       const fobj = fnName ? p.resolve({ module: mod } as Fn, fnName) : undefined;
       if (baseT === "carat_untrusted_bytes") {
-        if (!(fobj && has(fobj, "carat:parser")) && !fnFile.endsWith("carat.h"))
-          err({ code: "CARAT-LABEL-001", module: mod, fn: fnName, message: `'${n.name}' of an Untrusted value read in ${fnName}, which is not a parser`, patch: `move the read into a CARAT_PARSER function and pass its result` });
-      } else if (owner && moduleOwner(here) !== owner) {
-        err({ code: "CARAT-PRIV-001", module: mod, fn: fnName, message: `private field '${n.name}' of ${baseT} read in ${fnName} (module ${here}); it belongs to ${owner}`, patch: `call ${owner}'s observer instead` });
+        if (!(fobj && has(fobj, "carat:parser")) && !fileNow.endsWith("carat.h"))
+          err({ code: "CARAT-LABEL-001", module: mod, fn: fnName, message: `'${n.name}' of an Untrusted value read in ${scopeName}, which is not a parser`, patch: `move the read into a CARAT_PARSER function and pass its result` });
+      } else if (owner && moduleOwner(here, fileNow) !== owner) {
+        err({ code: "CARAT-PRIV-001", module: mod, fn: fnName, message: `private field '${n.name}' of ${baseT} read in ${scopeName} (module ${here}); it belongs to ${owner}`, patch: `call ${owner}'s observer instead` });
       }
     }
     if (inProject) {
-      // F1, F2: building another module's private value by initializer.
+      // F1, F2: building another module's private value by initializer (incl. typedefs, file scope, implicit zero-init).
       if (n.kind === "InitListExpr") {
-        const t = foreignPrivate(n.type?.qualType, here);
-        if (t && !isPtr(n.type?.qualType)) err({ code: "CARAT-PRIV-002", module: mod, fn: fnName, message: `a ${t} is built by an initializer in ${fnName}; only ${ownerOf(t)} may construct it`, patch: `obtain it from ${ownerOf(t)}'s constructor or grant` });
+        const t = foreignPrivate(n.type, here, fileNow, true);
+        if (t && !isPtr(n.type?.qualType)) err({ code: "CARAT-PRIV-002", module: mod, fn: fnName, message: `a ${t.origin} is built by an initializer in ${scopeName}; only ${t.owner} may construct it`, patch: `obtain it from ${t.owner}'s constructor or grant` });
       }
-      // F4, F5: casts to or from a pointer to another module's private type.
+      if (n.kind === "ImplicitValueInitExpr") {
+        const t = foreignPrivate(n.type, here, fileNow, false);
+        if (t && !isPtr(n.type?.qualType)) err({ code: "CARAT-PRIV-002", module: mod, fn: fnName, message: `a ${t.origin} is zero-initialized implicitly in ${scopeName}; only ${t.owner} may construct it`, patch: `obtain it from ${t.owner}'s constructor or grant` });
+      }
+      if (n.kind === "VarDecl" && (!fnName || n.storageClass === "static")) {
+        const t = foreignPrivate(n.type, here, fileNow, false);
+        if (t && !isPtr(n.type?.qualType)) err({ code: "CARAT-PRIV-002", module: mod, fn: fnName ?? n.name, message: `static/file-scope variable '${n.name}' constructs ${t.origin} without its constructor; only ${t.owner} may construct it`, patch: `obtain it from ${t.owner}'s constructor or grant at run time` });
+      }
+      // F4, F5: casts to or from a pointer to another module's private type (transitively through typedefs and wrappers).
       if (/CastExpr$/.test(n.kind) && n.kind !== "ImplicitCastExpr") {
-        const to = n.type?.qualType, from = n.inner?.[0]?.type?.qualType;
-        const t = (isPtr(to) && foreignPrivate(to, here)) || (isPtr(from) && foreignPrivate(from, here));
-        if (t) err({ code: "CARAT-PRIV-003", module: mod, fn: fnName, message: `a cast in ${fnName} converts a pointer to ${t}, forging or laundering it`, patch: `no casts through ${ownerOf(t)}'s private types` });
+        const to = n.type, from = n.inner?.[0]?.type;
+        const t = (isPtr(to?.qualType) && foreignPrivate(to, here, fileNow)) || (isPtr(from?.qualType) && foreignPrivate(from, here, fileNow));
+        if (t) err({ code: "CARAT-PRIV-003", module: mod, fn: fnName, message: `a cast in ${scopeName} converts a pointer to ${t.origin}, forging or laundering it`, patch: `no casts through ${t.owner}'s private types` });
       }
       // F3: erasing such a pointer to void* (memset, memcpy, a job pointer).
-      if (n.kind === "ImplicitCastExpr" && /^(const )?void \*/.test(n.type?.qualType ?? "")) {
-        const from = n.inner?.[0]?.type?.qualType;
-        const t = isPtr(from) && foreignPrivate(from, here);
-        if (t) err({ code: "CARAT-PRIV-004", module: mod, fn: fnName, message: `a pointer to ${t} is erased to void* in ${fnName}`, patch: `pass it only to ${ownerOf(t)}'s functions` });
+      if (n.kind === "ImplicitCastExpr" && VOIDP.test((n.type?.qualType ?? "").trim())) {
+        const from = n.inner?.[0]?.type;
+        const t = isPtr(from?.qualType) && foreignPrivate(from, here, fileNow);
+        if (t) err({ code: "CARAT-PRIV-004", module: mod, fn: fnName, message: `a pointer to ${t.origin} is erased to void* in ${scopeName}`, patch: `pass it only to ${t.owner}'s functions` });
       }
-      if (n.kind === "ImplicitCastExpr" && /^(const )?void \*/.test(n.inner?.[0]?.type?.qualType ?? "")) {
-        const t = isPtr(n.type?.qualType) && foreignPrivate(n.type?.qualType, here);
-        if (t) err({ code: "CARAT-PRIV-004", module: mod, fn: fnName, message: `a void* becomes a pointer to ${t} in ${fnName} (C converts it silently)`, patch: `obtain a ${t} only from ${ownerOf(t)}` });
+      if (n.kind === "ImplicitCastExpr" && VOIDP.test((n.inner?.[0]?.type?.qualType ?? "").trim())) {
+        const t = isPtr(n.type?.qualType) && foreignPrivate(n.type, here, fileNow);
+        if (t) err({ code: "CARAT-PRIV-004", module: mod, fn: fnName, message: `a void* becomes a pointer to ${t.origin} in ${scopeName} (C converts it silently)`, patch: `obtain a ${t.origin} only from ${t.owner}` });
       }
     }
-    // The subset: inside a habit's function bodies, only node and cast kinds
-    // Carat models are allowed. Anything else is refused by default, so a new
-    // escape hatch is a feature request, not a silent hole (CC-29).
-    if (inProject && fnName && fnFile && !fnFile.startsWith("include/")) {
-      const fobj = p.resolve({ module: mod } as Fn, fnName);
+    // The subset: inside a habit's function bodies (and casts in file-scope initializers),
+    // only node and cast kinds Carat models are allowed.
+    if (inProject) {
+      const fobj = fnName ? p.resolve({ module: mod } as Fn, fnName) : undefined;
       if (!(fobj && boundary(fobj))) {
-        if (n.kind && !/Type$/.test(n.kind) && !ALLOW_KINDS.has(n.kind))
+        if (fnName && n.kind && !/Type$/.test(n.kind) && !ALLOW_KINDS.has(n.kind))
           err({ code: "CARAT-ALLOW-001", module: mod, fn: fnName, message: `${n.kind} in ${fnName} is outside the Carat subset`, patch: `rewrite it with allowed constructs, or move it into a CARAT_LIB function (a reviewed boundary)` });
         else if (n.castKind && !castAllowed(n)) {
           const from = n.inner?.[0]?.type?.qualType ?? "?", to = n.type?.qualType ?? "?";
-          err({ code: "CARAT-ALLOW-002", module: mod, fn: fnName, message: `${n.kind === "ImplicitCastExpr" ? "an implicit" : "a"} ${n.castKind} cast from '${from}' to '${to}' in ${fnName} is outside the Carat subset`, patch: n.castKind === "PointerToIntegral" || n.castKind === "IntegralToPointer" ? `keep pointers as pointers; carry an index or a size_t offset instead` : `memcpy into a value of the target type, or convert through the owning module's API` });
+          err({ code: "CARAT-ALLOW-002", module: mod, fn: fnName, message: `${n.kind === "ImplicitCastExpr" ? "an implicit" : "a"} ${n.castKind} cast from '${from}' to '${to}' in ${scopeName} is outside the Carat subset`, patch: n.castKind === "PointerToIntegral" || n.castKind === "IntegralToPointer" ? `keep pointers as pointers; carry an index or a size_t offset instead` : `memcpy into a value of the target type, or convert through the owning module's API` });
         }
       }
     }
-    // F6: a union with a member of another module's private type.
+    // F6: a union with a member of another module's private type (body or file scope, transitively).
     if (n.kind === "RecordDecl" && n.tagUsed === "union" && inProject)
       for (const f of n.inner ?? []) {
-        const t = f.kind === "FieldDecl" && foreignPrivate(f.type?.qualType, here);
-        if (t) err({ code: "CARAT-PRIV-005", module: mod, fn: fnName, message: `a union in ${fnName} overlays ${t}, which reads its private fields as another type`, patch: `no unions over ${ownerOf(t)}'s private types` });
+        const t = f.kind === "FieldDecl" && foreignPrivate(f.type, here, fileNow);
+        if (t) err({ code: "CARAT-PRIV-005", module: mod, fn: fnName, message: `a union in ${scopeName} overlays ${t.origin}, which reads its private fields as another type`, patch: `no unions over ${t.owner}'s private types` });
       }
-    const fileNow = fnFile ?? lastFile;
-    if (projectFile(fileNow)) cpoire(n, fnName, here || moduleName(fileNow), fileNow);
+    if (projectFile(fileNow)) cpoire(n, fnName, here, fileNow);
     const isLoop = /^(ForStmt|WhileStmt|DoStmt)$/.test(n.kind);
     if (isLoop) loops++;
     for (const c of n.inner ?? []) walk(c, fnName, fnFile);

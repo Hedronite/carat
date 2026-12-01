@@ -71,3 +71,20 @@ test("constructs outside the Carat subset are refused; byte views and sugar macr
   for (const fn of ["subset_byte_view", "subset_lookup", "SUBSET_VIEW", "SUBSET_PICK"])
     expect(diags.filter((d) => d.fn === fn && /ALLOW|HDR-004/.test(d.code))).toEqual([]);
 });
+
+test("round 3 forgeries (typedef, wrappers, file scope, static boundary, header prototype) are caught", () => {
+  const { diags } = run(["neg/forge3.c", "neg/forge3b.c", "src/carat_cap.c", "src/carat_task.c", "examples/ratelimit.c"]);
+  const want: [string, string][] = [
+    ["forge3_typedef_cap", "CARAT-PRIV-002"], ["forge3_typedef_untrusted", "CARAT-LABEL-001"],
+    ["forge3_typedef_priv", "CARAT-PRIV-001"], ["forge3_wrap_memcpy", "CARAT-PRIV-004"],
+    ["forge3_wrap_untrusted", "CARAT-PRIV-004"], ["forge3_wrap_union", "CARAT-PRIV-005"],
+    ["forge3_wrap_zero_init", "CARAT-PRIV-002"], ["g_forge3_cap", "CARAT-PRIV-002"],
+    ["g_forge3_union", "CARAT-PRIV-002"], ["forge3_local_static", "CARAT-PRIV-002"],
+    ["forge3_sneaky_lib", "CARAT-ALLOW-001"], ["forge3_static_lib", "CARAT-COST-001"],
+    ["carat_out_write", "CARAT-LINK-002"],
+  ];
+  for (const [fn, code] of want)
+    expect(diags.some((d) => d.severity === "error" && d.fn === fn && d.code === code)).toBe(true);
+  expect(diags.some((d) => d.severity === "error" && d.module === "forge3" && d.code === "CARAT-PRIV-005" && !d.fn)).toBe(true);
+  expect(diags.filter((d) => d.severity === "error" && d.fn === "forge3_wrap_ok")).toEqual([]);
+});
