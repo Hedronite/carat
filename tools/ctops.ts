@@ -77,7 +77,7 @@ async function layer(id: string, tier: number, needs: string[], body: () => Prom
   let res: Omit<Layer, "id" | "tier">;
   if (tier > maxTier) res = { outcome: "skip", detail: `tier ${tier} is above --max-tier ${maxTier}` };
   else if (off && off.enabled === false && off.reason && !expired(off.expires)) res = { outcome: "skip", detail: `disabled: ${off.reason} (until ${off.expires})` };
-  else if (!required(id) && id !== "laws") res = { outcome: "skip", detail: "no module's class requires it" };
+  else if (!required(id) && id !== "laws" && id !== "lean") res = { outcome: "skip", detail: "no module's class requires it" };
   else if (failFast && layers.some((l) => l.outcome === "fail")) res = { outcome: "not-reached", detail: "--fail-fast after an earlier failure" };
   else if (needs.some((n) => outcomeOf(n) !== "pass")) res = { outcome: "not-reached", detail: `needs ${needs.join(", ")} to pass` };
   else res = await body();
@@ -510,6 +510,36 @@ async function evidence() {
     : { outcome: "pass" as Outcome, detail, metrics: { ledger } };
 }
 
+// ---------------------------------------------------------------- ★ lean (proofs/)
+async function lean() {
+  if (!existsSync("proofs/lakefile.toml")) return { outcome: "skip" as Outcome, detail: "no proofs/lakefile.toml" };
+  if (!existsSync("proofs/NOT-MODELED.md")) return { outcome: "fail" as Outcome, detail: "proofs/NOT-MODELED.md missing" };
+  const leanFiles: string[] = [];
+  const walk = (dir: string) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      if (ent.name === ".lake") continue;
+      const p = join(dir, ent.name);
+      if (ent.isDirectory()) walk(p);
+      else if (ent.name.endsWith(".lean")) leanFiles.push(p);
+    }
+  };
+  walk("proofs");
+  for (const f of leanFiles) {
+    const stripped = readFileSync(f, "utf8").replace(/\/-[\s\S]*?-\//g, "").replace(/--.*$/gm, "");
+    if (/\bsorry\b/.test(stripped)) return { outcome: "fail" as Outcome, detail: `${f}: contains sorry` };
+    if (/^\s*axiom\b/m.test(stripped)) return { outcome: "fail" as Outcome, detail: `${f}: contains custom axiom` };
+  }
+  const elanBin = `${process.env.HOME ?? ""}/.elan/bin`;
+  const pathEnv = `${elanBin}:${process.env.PATH ?? ""}`;
+  const r = Bun.spawnSync(["lake", "-d", "proofs", "build"], {
+    env: { ...process.env, PATH: pathEnv }, stdout: "pipe", stderr: "pipe",
+  });
+  const out = r.stdout.toString() + r.stderr.toString();
+  if (r.exitCode !== 0) return { outcome: "fail" as Outcome, detail: `lake build failed:\n${out.trim()}` };
+  if (/declaration uses 'sorry'/i.test(out)) return { outcome: "fail" as Outcome, detail: `lean reported sorry:\n${out.trim()}` };
+  return { outcome: "pass" as Outcome, detail: `${leanFiles.length} Lean file(s) built cleanly (0 sorry, 0 custom axioms)` };
+}
+
 // ---------------------------------------------------------------- ★ laws (last)
 // Each law reads its own evidence, so a failure is blamed on the law it breaks.
 const SAN: Record<string, (s: typeof S) => boolean> = {
@@ -584,6 +614,7 @@ await layer("thread", 1, ["build"], thread);
 await layer("evidence", 1, ["build"], evidence);
 await layer("spec", 1, ["mutation", "evidence"], spec);
 await layer("fuzz", 2, ["build"], () => ({ outcome: "not-run" as Outcome, detail: "no fuzz command mapped" }));
+await layer("lean", 1, [], lean);
 await layer("laws", 0, [], lawsLayer);
 
 const counted = layers.filter((l) => !["skip", "vacuous"].includes(l.outcome));
