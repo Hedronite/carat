@@ -131,7 +131,7 @@ async function tests() {
     const b = buildTest(m, ["-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"], bin);
     if (b.code !== 0) { results.push(`${m.name}: test does not build\n${head(b.err, 5)}`); continue; }
     S.bins[m.name] = bin;
-    const r = sh([bin], { env: { LLVM_PROFILE_FILE: `${OUT}/prof/${m.name}.profraw` }, timeout: 120000 });
+    const r = sh([bin], { env: { LLVM_PROFILE_FILE: `${OUT}/prof/${m.name}.profraw`, ASAN_OPTIONS: "detect_stack_use_after_return=1" }, timeout: 120000 });
     ran++;
     S.testOut[m.name] = { code: r.code, out: r.out };
     S.testErr += r.err;
@@ -314,6 +314,27 @@ async function mutation() {
   const acks: any[] = cfg.mutation?.acks ?? [];
   const results: any[] = [];
   const pool: (() => Promise<void>)[] = [];
+  // Pre-compile unmutated module and test objects once so each mutant compiles
+  // only its own mutated file instead of every module in the repository.
+  const objDir = `${OUT}/mut/obj`;
+  rmSync(objDir, { recursive: true, force: true });
+  mkdirSync(objDir, { recursive: true });
+  const mutFlags = ["-O0", "-w", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"];
+  const modObj = new Map<string, string>();
+  const testObj = new Map<string, string>();
+  for (const f of prodFiles) {
+    const o = `${objDir}/${basename(f, ".c")}.o`;
+    const b = sh(["clang", STD, ...INC, ...mutFlags, "-c", f, "-o", o]);
+    if (b.code !== 0) return { outcome: "fail" as Outcome, detail: `${f}: object build failed for mutation` };
+    modObj.set(f, o);
+  }
+  for (const m of modules) {
+    if (!existsSync(testOf(m))) continue;
+    const o = `${objDir}/${m.name}_test.o`;
+    const b = sh(["clang", STD, ...TEST_WARN, ...INC, "-O0", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-c", testOf(m), "-o", o]);
+    if (b.code !== 0) return { outcome: "fail" as Outcome, detail: `${m.name}: test object build failed for mutation` };
+    testObj.set(m.name, o);
+  }
   for (const m of modules) {
     if (!existsSync(testOf(m))) continue;
     let scope = bodyLines(m.file);
@@ -329,9 +350,11 @@ async function mutation() {
     rmSync(base, { recursive: true, force: true });
     mkdirSync(base, { recursive: true });
     // the unmutated binary must pass before (and after) the mutants
-    const ub = buildTest(m, ["-O0", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"], `${base}/unmutated`);
+    const allObjs = prodFiles.map((f) => modObj.get(f)!);
+    const ub = sh(["clang", ...mutFlags, testObj.get(m.name)!, ...allObjs, "-o", `${base}/unmutated`, "-lpthread"]);
     if (ub.code !== 0 || sh([`${base}/unmutated`], { timeout: 60000 }).code !== 0)
       return { outcome: "fail" as Outcome, detail: `${m.name}: the unmutated test does not pass under the guards` };
+    const otherObjs = prodFiles.filter((f) => f !== m.file).map((f) => modObj.get(f)!);
     const src = readFileSync(m.file, "utf8").split("\n");
     mutantsOf(m.file, scope).forEach((mu, k) => {
       if (!(hits.get(mu.line) > 0)) { results.push({ ...mu, status: "not-covered" }); return; }
@@ -343,8 +366,7 @@ async function mutation() {
         mkdirSync(dir, { recursive: true });
         const mf = `${dir}/${basename(m.file)}`;
         writeFileSync(mf, lines.join("\n"));
-        const srcs = prodFiles.map((f) => (f === m.file ? mf : f));
-        const b = await shAsync(["clang", STD, ...INC, "-O0", "-w", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", testOf(m), ...srcs, "-o", `${dir}/t`, "-lpthread"]);
+        const b = await shAsync(["clang", STD, ...INC, ...mutFlags, mf, testObj.get(m.name)!, ...otherObjs, "-o", `${dir}/t`, "-lpthread"]);
         if (b.code !== 0) { results.push({ ...mu, status: "not-viable" }); return; }
         const r = await shAsync([`${dir}/t`], 20000);
         results.push({ ...mu, status: r.code === 0 ? "survived" : "killed" });
@@ -381,12 +403,27 @@ async function spec() {
   rmSync(base, { recursive: true, force: true });
   rmSync("build/spec", { recursive: true, force: true });
   const viable = S.mutants.filter((r) => r.status !== "not-viable");
-  // Verdicts are cached against everything they depend on: the checker, every
-  // datum, and the module's habit. Unchanged modules are not re-checked.
+  // Verdicts are cached against everything they depend on: the checker, the
+  // module's habit, and only the headers it transitively includes (Datum Rule).
   const cachePath = "evidence/spec.json";
   const cache: Record<string, { key: string; verdicts: any[] }> = existsSync(cachePath) ? JSON.parse(readFileSync(cachePath, "utf8")) : {};
-  const headers = ["include", "examples"].flatMap((d) => readdirSync(d).filter((f) => f.endsWith(".h")).sort().map((f) => readFileSync(join(d, f), "utf8")));
-  const keyOf = (file: string) => createHash("sha256").update(readFileSync("tools/carat.ts", "utf8")).update(headers.join("\0")).update(readFileSync(file, "utf8")).digest("hex").slice(0, 16);
+  const depsOf = (file: string, seen = new Set<string>()): string[] => {
+    if (seen.has(file) || !existsSync(file)) return [];
+    seen.add(file);
+    const src = readFileSync(file, "utf8");
+    for (const m of src.matchAll(/^\s*#\s*include\s+"([^"]+)"/gm)) {
+      for (const d of ["include", "examples"]) {
+        const p = join(d, m[1]!);
+        if (existsSync(p)) depsOf(p, seen);
+      }
+    }
+    return [...seen].sort();
+  };
+  const keyOf = (file: string) => {
+    const h = createHash("sha256").update(readFileSync("tools/carat.ts", "utf8"));
+    for (const dep of depsOf(file)) h.update(dep).update("\0").update(readFileSync(dep, "utf8")).update("\0");
+    return h.digest("hex").slice(0, 16);
+  };
   const idOf = (r: any) => `${r.line}:${r.col}:${r.mutator}:${r.to}`;
   const reused: any[] = [];
   const jobs: any[] = [];
@@ -446,11 +483,22 @@ async function memory() {
 }
 async function parity() {
   const diffs: string[] = [];
-  for (const m of modules) {
-    if (!S.testOut[m.name]) continue;
-    for (const opt of ["-O2", "-O3"]) {
+  for (const opt of ["-O2", "-O3"]) {
+    const objDir = `${OUT}/parity/${opt.slice(1)}`;
+    mkdirSync(objDir, { recursive: true });
+    const objs: string[] = [];
+    let ok = true;
+    for (const f of prodFiles) {
+      const o = `${objDir}/${basename(f, ".c")}.o`;
+      const b = sh(["clang", STD, ...TEST_WARN, ...INC, opt, ...GUARDS, "-c", f, "-o", o]);
+      if (b.code !== 0) { diffs.push(`${f} ${opt}: does not build\n${head(b.err, 4)}`); ok = false; break; }
+      objs.push(o);
+    }
+    if (!ok) continue;
+    for (const m of modules) {
+      if (!S.testOut[m.name]) continue;
       const bin = `${OUT}/bin/${m.name}${opt}`;
-      const b = buildTest(m, [opt, ...GUARDS], bin);
+      const b = sh(["clang", STD, ...TEST_WARN, ...INC, opt, ...GUARDS, testOf(m), ...objs, "-o", bin, "-lpthread"]);
       if (b.code !== 0) { diffs.push(`${m.name} ${opt}: does not build\n${head(b.err, 4)}`); continue; }
       const r = sh([bin], { timeout: 120000 });
       const ref = S.testOut[m.name]!;
