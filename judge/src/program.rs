@@ -7,8 +7,8 @@ pub const INF: u64 = 1_000_000_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tier {
     Sequential = 0,
-    Tasks = 1,
-    Parallel = 2,
+    Parallel = 1,
+    Tasks = 2,
     Shared = 3,
     Atomic = 4,
 }

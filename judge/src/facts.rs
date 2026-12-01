@@ -9,7 +9,10 @@ pub const ANALYSIS_CC: &str = "/opt/homebrew/opt/llvm@23/bin/clang";
 pub const EXTRACTOR_DYLIB: &str = "extractor/carat_extract.dylib";
 pub const STD: &str = "-std=c23";
 pub const INC: &[&str] = &["-Iinclude", "-Iexamples", "-Itests"];
-pub const GUARDS: &[&str] = &["-fsanitize=undefined", "-fsanitize-trap=undefined"];
+pub const GUARDS: &[&str] = &[
+    "-fsanitize=signed-integer-overflow,unsigned-integer-overflow,shift,integer-divide-by-zero,bounds,implicit-integer-truncation,pointer-overflow",
+    "-fsanitize-trap=all",
+];
 pub const WARN_NO_WERROR: &[&str] = &[
     "-Wall",
     "-Wextra",
