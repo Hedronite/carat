@@ -7,27 +7,25 @@
 <h1 align="center">Carat</h1>
 
 <p align="center">
-  <strong>Weighed against a standard.</strong><br>
-  A dialect of C23 whose headers carry promises, and the tools that hold the code to them.
+  <strong>Machine-checked contracts, capability isolation, and formal verification for C23.</strong>
 </p>
 
 <p align="center">
-  <a href="#status"><img src="https://img.shields.io/badge/Status-prototype%200.0.1-C9A46A?style=flat&colorA=0B0B0B" alt="Status: prototype 0.0.1"></a>
+  <a href="#current-state"><img src="https://img.shields.io/badge/Status-v0.0.1%20prototype-C9A46A?style=flat&colorA=0B0B0B" alt="Status: v0.0.1 prototype"></a>
   <a href="docs/CARAT.md"><img src="https://img.shields.io/badge/C-C23-C9A46A?style=flat&colorA=0B0B0B&logo=c&logoColor=C9A46A" alt="C23"></a>
-  <a href="#the-gate"><img src="https://img.shields.io/badge/C--TOPS%200.2-pass-3D46C2?style=flat&colorA=0B0B0B" alt="C-TOPS 0.2: pass"></a>
-  <a href="https://github.com/diffblue/cbmc"><img src="https://img.shields.io/badge/CBMC-6.11-C9A46A?style=flat&colorA=0B0B0B" alt="CBMC 6.11"></a>
+  <a href="#the-c-tops-gate"><img src="https://img.shields.io/badge/C--TOPS%200.2-pass-3D46C2?style=flat&colorA=0B0B0B" alt="C-TOPS 0.2: pass"></a>
+  <a href="https://github.com/diffblue/cbmc"><img src="https://img.shields.io/badge/CBMC-6.11%20%2B%20CaDiCaL-C9A46A?style=flat&colorA=0B0B0B" alt="CBMC 6.11 + CaDiCaL"></a>
   <a href="https://bun.sh"><img src="https://img.shields.io/badge/Bun-1.4-C9A46A?style=flat&colorA=0B0B0B&logo=bun&logoColor=C9A46A" alt="Bun 1.4"></a>
   <a href="https://hedronite.com"><img src="https://img.shields.io/badge/org-hedronite.com-C9A46A?style=flat&colorA=0B0B0B" alt="hedronite.com"></a>
 </p>
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
-  <a href="#what-you-get">What you get</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="#agent-use">Agent use</a> ·
-  <a href="#the-gate">The gate</a> ·
-  <a href="#evidence">Evidence</a> ·
-  <a href="#limits">Limits</a> ·
+  <a href="#how-carat-works">How it works</a> ·
+  <a href="#current-state">Current state</a> ·
+  <a href="#the-c-tops-gate">The gate</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#future-vision">Future vision</a> ·
   <a href="docs/CARAT.md">Specification</a>
 </p>
 
@@ -37,22 +35,29 @@
 
 ---
 
-> **Status:** Prototype, `0.0.1`. Everything below runs and passes its own gate on macOS with Apple clang 21. Linux and GCC are untested. Memory safety is partial by design, and the [limits](#limits) say exactly where. Under active cross-review.
+Carat is a strict dialect of C23 with a single annotation header, a compiler-backed static inspector, a bit-precise CBMC prover, and a 13-layer verification gate.
 
-Carat is C23 with one header of annotations, a strict build, a set of conventions, and an inspector that measures every module's code against the promises in its header. A Carat file is still C: under any other compiler the annotations vanish and the file builds unchanged.
+It stays plain C23: under any compiler other than Clang, the annotations compile out to nothing and your code builds unchanged. Under Carat, your `.h` files become executable specifications. Every module declares its resource ceilings, OS capabilities, concurrency tier, totality claims, invariants, and behavioral laws in the header, and the toolchain refuses any build where the `.c` implementation violates—or under-specifies—what the header promises.
 
-A module is two files. The header is the **datum**: types, signatures, cost ceilings, authority, concurrency, laws and invariants. The `.c` file is the **habit**: the bodies. Callers are checked against the datum alone. The inspector reports what each function declares against what its code does, CBMC proves the laws, and a gate of thirteen layers refuses any change that breaks a promise or leaves one unwritten.
+*Carat* is named after the *keration* (carob seed), the standard weight jewelers measured stones against, with a nod to the caret (`^`) pointing at an offending token.
 
-*Carat* comes from the Greek *keration*, the carob seed merchants weighed gems against. The caret under an offending token is the second reading.
+## Why C23?
 
-## A first look
+Most systems projects already depend on C at the bottom of the stack, and C has three properties that make static auditing surprisingly clean:
 
-A datum states its promises next to its signatures:
+1. **No hidden costs.** Every heap allocation, variable-length copy, indirect call, lock, and syscall is explicit in LLVM IR.
+2. **Built-in interface separation.** C has split headers (`.h`) from implementations (`.c`) for fifty years. Carat turns the header into the **datum** (the hashed contract callers depend on) and the `.c` file into the **habit** (the implementation checked against it).
+3. **Mature verification and target tooling.** Clang, CBMC, ASan/UBSan/TSan, libFuzzer, and WebAssembly toolchains already work on C out of the box.
+
+Carat does not try to turn C into Rust with macros. It narrows C to a verifiable subset, eliminates ambient authority and silent integer UB, proves behavioral contracts with a SAT solver, and uses mutation testing on the *laws themselves* to catch missing specifications.
+
+## What Carat code looks like
+
+Promises live right beside the function signatures in the module's header (`examples/ratelimit.h`):
 
 ```c
-/* ratelimit.h: DATUM */
+/* ratelimit.h — datum */
 
-/* modifies { tokens, last } */
 bool ratelimit_take(ratelimit_bucket *b, carat_instant now) CARAT_TOTAL
     CARAT_COST("alloc=0,copy=0,dispatch=0,sync=0")
         CARAT_CONCURRENCY("sequential") CARAT_STACK_BOUNDED;
@@ -63,10 +68,10 @@ static inline bool law_refusal_means_empty(ratelimit_bucket b, carat_instant now
 }
 ```
 
-The inspector measures the habit against it:
+The inspector measures the `.c` implementation against the header and traces every counted cost back to its call site:
 
 ```text
-$ carat bounds ratelimit_take
+$ bun tools/carat.ts bounds ratelimit_take
 axis          declared                           measured
 authority     uses []                            uses []
 cost          alloc 0, copy 0, dispatch 0, sync 0 copy 0, alloc 0, rc 0, guard 8, dispatch 0, sync 0
@@ -76,7 +81,7 @@ stack         bounded                            bounded
 evidence      law=proven,invariant=proven,total=proven 13/13 claims proven in ratelimit
 ```
 
-Break a promise and the diagnostic names the rule, the reason, and the fix:
+When code breaks a contract or uses an unmodeled C construct, `carat check` emits a diagnostic (prose or `carat.diagnostic/1` JSON) naming the rule and the exact fix:
 
 ```text
 error CARAT-ALLOW-002 subset::subset_ptr_to_int: a PointerToIntegral cast from 'const int *'
@@ -84,185 +89,175 @@ error CARAT-ALLOW-002 subset::subset_ptr_to_int: a PointerToIntegral cast from '
       patch: keep pointers as pointers; carry an index or a size_t offset instead
 ```
 
-| | |
-|---|---|
-| Language | C23, compiled by clang with traps on every integer operation |
-| Dialect | [`include/carat.h`](include/carat.h): 117 lines of attributes and static assertions |
-| Inspector | `carat check`, `bounds`, `prove`, `spec`, `datum` ([`tools/carat.ts`](tools/carat.ts)) |
-| Gate | C-TOPS 0.2: 13 layers, 39 laws ([`tools/ctops.ts`](tools/ctops.ts)) |
-| Conditions | C-POIRE 0.3: 37 named ways C goes wrong, each bound to a detector |
-| Prover | CBMC 6.11, bit-precise |
-| Version | **0.0.1** |
-| Platform | macOS, Apple clang 21 |
-
 ## Quick start
 
-You need macOS with Apple clang 21 (Xcode command line tools), [Bun](https://bun.sh) 1.4, and from Homebrew: CBMC, lld (for the wasm builds) and clang-format.
+**Current platform:** macOS (Apple Silicon) with Apple Clang 21 (Xcode Command Line Tools), [Bun](https://bun.sh) 1.4, and Homebrew packages for CBMC, `lld` (for wasm32 builds), and `clang-format`. Linux and GCC are not tested yet (cross-target parity via `zig cc` is scheduled in Milestone A2).
 
 ```sh
 brew install cbmc lld clang-format
 git clone https://github.com/VirtualMachinist/carat && cd carat
+
+make && ./build/service                  # build and run the example multi-tenant service
+bun tools/carat.ts check                 # run all static rules over every module
+bun tools/carat.ts bounds ratelimit_take # compare declared ceilings vs. measured IR costs
+bun tools/carat.ts prove ratelimit       # run CBMC bit-precise proofs for one module
+bun tools/carat.ts datum diff            # check whether any header contract changed
+bun test                                 # run negative, forgery, subset, cost, and hash tests
+make gate                                # run the full 13-layer C-TOPS verification gate
 ```
 
-Build, check and prove:
+A warm `make gate` takes ~34 seconds (reusing cached law-mutation verdicts from `evidence/spec.json`). A cold run after modifying the inspector or a shared header takes ~9 minutes on 8 cores.
 
-```sh
-make && ./build/service                  # the example service, native, tasks tier
-bun tools/carat.ts check                 # every rule over every module
-bun tools/carat.ts bounds ratelimit_take # declared against measured
-bun tools/carat.ts prove ratelimit       # CBMC: laws, invariants, totality
-bun test                                 # fixtures every rule must catch
-make gate                                # the whole C-TOPS gate
+Both `carat check --json` and `ctops gate --json` emit structured JSON for CI and coding agents.
+
+## How Carat works
+
+Four rules anchor the toolchain:
+
+1. **The Datum Rule.** Callers are checked strictly against the callee's header (`.h`), never its `.c` implementation. Changing an implementation never breaks a caller; weakening a header contract changes its canonical AST/macro hash and surfaces in `carat datum diff`.
+2. **The Modus Rule.** Every function's powers—heap allocation, variable-length copies, indirect dispatch, synchronization, traps, OS capabilities, concurrency tier, and stack recursion—are measured from Clang IR and checked against declared ceilings.
+3. **The Subset Rule.** Inside non-runtime function bodies and file-scope initializers, only AST node kinds and cast kinds on the explicit allowlist are accepted. Inline assembly, `_Generic`, statement expressions, computed `goto`, pointer-integer casts, and unrelated struct pointer casts are refused by default. Private `_`-prefixed struct fields are enforced across `typedef` aliases, wrapper structs, unions, `void *` conversions, static/file-scope storage, and cross-file prototypes.
+4. **The Evidence Rule.** Laws, invariants, and `CARAT_TOTAL` claims are graded (`refuted`, `assumed`, `checked`, `proven`) by CBMC 6.11 (with CaDiCaL) and tied to content hashes of both the header and preprocessed `.c` file. Modules declare minimum evidence floors (`CARAT_EVIDENCE_FLOOR`) that fail the build if a proof goes stale or drops below grade.
+
+### Law mutation (testing the specifications)
+
+Passing unit tests and proving laws still leaves a blind spot: *what if your laws are too weak?*
+
+Carat's `spec` layer mutates every viable operator in claim-bearing modules and asks two questions:
+
+1. **Does any claim fail?** If a law, invariant, or `CARAT_TOTAL` check catches the mutant, the verdict is `caught`.
+2. **If every claim still holds, can a caller tell the difference?** CBMC runs the original and mutated functions side-by-side in isolated memory ("two worlds") and compares return values, observers, and mutable buffers. A difference means a **spec gap**—observable behavior that no law pins down.
+
+When first turned on, law mutation immediately uncovered 15 spec gaps across five functions in the example suite, and upgrading the solver to CaDiCaL exposed two more in `histo_digest` that MiniSat had previously timed out on.
+
+### Built for coding agents
+
+Carat's agent contract (`docs/REFERENCE.md` plus the three headers in `include/`) fits in **15.1 KB**. Diagnostics emit structured `carat.diagnostic/1` JSON with actionable `patch` fields, and `datum diff` makes silent contract weakening immediately visible. In cold-start benchmarks across Haiku, Sonnet, and Opus 5.5 (18 tasks, zero tools during initial write), models produced 18/18 first-pass green modules and proved 11/13 claim-bearing modules within two CBMC counterexample repair rounds.
+
+## Current state
+
+Everything below is working and verified on macOS today:
+
+| Feature | Status | Details |
+|---|---|---|
+| **Dialect & runtime** | Working | `include/carat.h` (117 LOC), `carat_cap.h` (22 LOC), `carat_task.h` (51 LOC), and 102 LOC of trusted C runtime (`src/carat_cap.c`, `src/carat_task.c`) |
+| **Static inspector** | Working | 38 rule codes (`CARAT-*`) covering costs (including macOS fortified `__memcpy_chk` and file-scope fn-ptr tables), capabilities, concurrency tiers, labels, transitive privacy, subset allowlist, and C-POIRE checks |
+| **Bit-precise prover** | Working | CBMC 6.11 + CaDiCaL; **34 claims** in the example suite (**29 proven, 5 checked, 0 assumed, 0 refuted**) with vacuity probes and hash-based staleness tracking |
+| **Law mutation (`spec`)** | Working | **85 mutants** in claim-bearing modules: **55 caught, 5 equivalent, 0 gaps, 25 undecided** (70.6% spec coverage); **5** hand-written "equivalent" mutation acknowledgements confirmed by CBMC |
+| **Negative & forgery suite** | Working | `bun test`: **10/10 test suites, 79 assertions** covering false promises, C-POIRE rules, subset exclusions, cost-model traps, datum-hash invariants, and three full rounds of capability/privacy forgery attacks |
+| **Multi-target modi** | Working | Same C source builds as a native threaded service (`make`) and as zero-import `wasm32` pure/web modules (`make wasm`), producing bit-identical histogram digests |
+
+### The C-TOPS gate
+
+`make gate` runs **C-TOPS 0.2** (13 layers, 39 laws mapped to C-POIRE 0.3 conditions):
+
+| # | Layer | What it verifies | Warm time |
+|---|---|---|---|
+| 1 | `hygiene` | Toolchain version pin, module manifest, `clang-format` canonical layout | 37 ms |
+| 2 | `build` | `-std=c23 -O2 -Werror` with strict warnings and integer/bounds/pointer overflow traps | 240 ms |
+| 3 | `tests` | 9 test binaries under ASan (`detect_stack_use_after_return=1`) + UBSan, no recovery | 2.7 s |
+| 4 | `coverage` | Non-empty `llvm-cov` profiles meeting per-class line floors (lowest: 88.6%) | 27 ms |
+| 5 | `crap` | Change-risk score per function (`if (...) goto cleanup;` discounted to 0); worst 8/8 | 208 ms |
+| 6 | `mutation` | 139 operator mutants (per-module `.o` cache), all run under ASan + UBSan | 26.1 s |
+| 7 | `memory` | Clang Static Analyzer (`core`, `unix.Malloc`, `deadcode`, `security`): 0 findings | 264 ms |
+| 8 | `parity` | Identical exit code and stdout at `-O0` (ASan), `-O2`, and `-O3` (traps) | 2.4 s |
+| 9 | `thread` | ThreadSanitizer clean on concurrent modules (`gate`, `carat_task`, `carat_cap`) | 889 ms |
+| 10 | `evidence` | `carat prove --stale`: 0 refuted claims, all evidence floors met | 389 ms |
+| 11 | `spec` | Law mutation: 0 unacknowledged spec gaps, 0 contradicted equivalent acks | 52 ms (warm) |
+| 12 | `fuzz` | Tier 2 (libFuzzer on `CARAT_PARSER` targets — planned, skipped at tier 1) | — |
+| ★ | `laws` | Evaluates all 39 laws (35 allow, 4 guidance-only reported as `not-evaluated`) | 659 ms |
+
+Total warm gate time: **~34 seconds** (cold with empty spec cache: **~535 seconds**).
+
+### Current limits
+
+Carat narrows how C fails rather than claiming full memory safety:
+
+- **Cross-file lifetimes and aliasing are not checked yet.** A `str8` view into a `bytebuf` goes stale when the buffer grows or is freed (including self-aliasing like `bytebuf_append(&b, bytebuf_view(&b))`), and cross-file leaks/double-frees escape the single-file static analyzer.
+- **`CARAT_TOTAL` assumes non-null pointer parameters.** The CBMC harness currently generates valid stack/heap addresses for pointer arguments, so passing `nullptr` to a pointer parameter is outside the 0.0.1 totality guarantee until nullability annotations land.
+- **Dynamic out-of-bounds access in non-total functions** is tested by ASan rather than proven (`-fsanitize=bounds` only guards fixed arrays).
+- **Race freedom is tested, not proven.** Concurrency tiers bound which primitives are reachable; TSan tests for actual data races.
+- **Law mutation is bounded and still has symex blind spots.** Equivalence holds up to length 8, and 25/85 mutants in `bytebuf_join` and `histo_bytes` still time out in CBMC symbolic execution (`unknown`).
+- **No cryptographic signatures or proof certificates yet.** `datum.lock` is SHA-256 hashed, not signed; `proven` rests on CBMC 6.11 + CaDiCaL without independent proof replay.
+- **macOS / Apple Clang 21 only** for the current prototype build.
+
+## Architecture
+
+Right now, `tools/carat.ts` reads Clang IR/AST dumps, judges rules, and drives CBMC all in one TypeScript file. The locked target architecture (`docs/CARAT.md` §17) splits those responsibilities cleanly across five languages with JSON Schema file seams:
+
+```text
+         Clang 23 AST plugin + PPCallbacks + LLVM pass (C++)
+  .c/.h ───────────────────────────────────────────────────▶ carat.facts/1 (JSON)
+                                                                   │
+                                                                   ▼
+                                                     Judge & driver gen (Rust)
+                                                         │               │
+                                    carat.diagnostic/1 ◀─┘               └─▶ CBMC drivers (C)
+                                                         │               │
+                                                         ▼               ▼
+                                             C-TOPS orchestrator (Bun) ◀─── CBMC --json-ui / caches
+                                                         │
+                                          zig cc parity builds (Linux, wasm32-wasi)
+
+                      Lean 4 meta-proofs ── prove ──▶ rule soundness over realistic C models
 ```
 
-The first `make gate` on a fresh clone runs law mutation from scratch and takes about 12 minutes. Later runs reuse every unchanged verdict and take under a minute.
-
-`carat check --json` and `ctops gate --json` emit machine-readable output; each diagnostic is one line of `carat.diagnostic/1`.
-
-## What you get
-
-| | Plain C | Carat |
+| Language | Owns | Never does |
 |---|---|---|
-| Integer overflow, bad shifts, narrowing | Undefined behaviour the optimizer may exploit | A trap, every build. Wrapping is spelled `carat_wrap_add_u64` |
-| What a function costs | Read the code | `CARAT_COST` ceilings in the header, measured from the IR, with a derivation per call site |
-| I/O, clock, environment | Callable from anywhere | Only through capabilities passed as parameters; only `main` grants them |
-| Threads | `pthread_create` anywhere | Fork-join `carat_par_for` and scoped `carat_scope`; a raw thread is an error |
-| Private fields | A naming convention | `_field` belongs to its module; reads, forging initialisers, casts, `void *` and unions are errors |
-| Escape hatches | Inline asm, `_Generic`, pointer-integer casts | Refused inside function bodies unless the construct is on the allowlist |
-| Untrusted input | A `char *` like any other | `carat_untrusted_bytes`, readable only inside a total parser |
-| Laws | Comments | Predicates in the header, proved by CBMC, graded, and kept fresh by hash |
-| A law that says too little | Unnoticed | Law mutation finds behaviour no law pins, with a counterexample |
+| **C++** | Single-pass Clang 23 extractor emitting `carat.facts/1` | Judge rules or hold policy |
+| **Rust** | All semantic rules, datum hashing, CFG checks, driver generation (`carat` binary) | Parse C or schedule external tools |
+| **TypeScript (Bun)** | C-TOPS gate orchestration, caches, worker pools, reports, cold-start harness | Read C/IR/AST or decide a rule |
+| **Zig** | `zig cc` cross-target parity builds for Linux and wasm32-WASI | Static analysis |
+| **Lean 4** | Meta-proofs of rule soundness (Datum composition, measure bounds, subset non-forgery, law mutation honesty) with explicit omission lists | Verify individual C programs |
 
-## How it works
+### Near-term milestones
 
-Four rules organise the dialect.
+- **A1 (Facts):** Freeze `carat.facts/1` JSON Schema covering all 38 rules and C-TOPS metrics; build the Clang 23 C++ extractor; switch the TypeScript judge to read only facts and `cbmc --json-ui`; drop whole-project `carat check` below 250 ms.
+- **A2 (Cross-target builds):** Run the full test suite under `zig cc` for Linux and `wasm32-wasi` as gate parity layers.
+- **A3 (Lean proofs):** Prove Datum Rule composition alongside A1; once A1 locks the corrected subset facts, prove subset non-forgery over a model that includes `typedef`s, nested structs/unions, `void *`, `memcpy`, static/file-scope init, and link-by-name.
+- **A4 (Rust judge):** Replace the TypeScript judge with the native Rust `carat` binary against A1's golden test suite, removing Bun from the trusted base.
+- **B1 & B2 (Empirical validation):** Five blind forgery rounds against A1/A4 from independent model families, and porting a real 2–5 KLOC C library under `< 10%` annotation overhead and `< 1` false positive per KLOC.
 
-1. **The Datum Rule.** Promises live in the header. Callers are judged by it and never read the callee's body, so changing a habit can never break a caller.
-2. **The Modus Rule.** Every power has a declared ceiling and a measured value: allocation, copying, dispatch, synchronisation, traps, authority, concurrency, stack.
-3. **The Subset Rule.** Inside function bodies only constructs the inspector models are allowed. An unknown construct is refused, never trusted.
-4. **The Evidence Rule.** Every promise carries a grade (`refuted`, `assumed`, `checked`, `proven`). A datum can set a floor, a proof goes stale when either file changes, and the set of promises is itself tested by mutation.
+## Future vision
 
-The inspector reads three views of each module:
+Once the facts seam (A1) and Rust judge (A4) are in place, Carat's architecture unlocks a set of capabilities that are hard to get anywhere else in the C ecosystem:
 
-| View | From | Used for |
-|---|---|---|
-| LLVM IR | `clang -O0 -emit-llvm` with the trap flags | the call graph, costs, tiers, sinks, annotations |
-| JSON AST | `clang -ast-dump=json` | privacy, forgery, the subset, C-POIRE rules |
-| Text AST | `clang -ast-dump` | datum hashes, because the JSON dump drops `annotate` strings |
-
-`carat prove` writes a C driver per claim. States come from the module's own generator, so proofs range over values a program can reach. Every driver ends in an assertion that must fail: if it passes, the assumptions contradicted each other and the claim is graded `assumed`, never `proven`.
-
-`carat spec` mutates each habit one operator at a time. CBMC first asks whether any claim notices the mutant. If none does, it runs the original and the mutant side by side on the same inputs, comparing what the datum can observe. A difference with every claim intact is a **spec gap**: a promise nobody wrote down. On its first run it found fifteen, in five functions of this repository's own examples.
-
-<a id="agent-use"></a>
-
-## Agent use
-
-Carat was built to be written by agents and checked by machines.
-
-- **One reference.** [`docs/REFERENCE.md`](docs/REFERENCE.md) plus the three dialect headers come to 15.1 KB. It is the whole contract an agent needs.
-- **Diagnostics that repair.** Every error names its rule and carries a `patch`. With `--json`, each line is a `carat.diagnostic/1` object a harness can feed straight back.
-- **Weakening is visible.** Raising a ceiling or loosening a law changes the datum's hash and shows in `carat datum diff`, so an agent cannot quietly buy a green build.
-- **Measured cold start.** Given only the reference and a task, Haiku, Sonnet and Opus 5.5 wrote 18 of 18 modules that built, checked and passed hidden tests on the first attempt. They attached laws to 13 of them, some unasked, and 11 of the 13 proved after repair rounds driven by CBMC's counterexamples.
-
-Run the suite yourself with `bun cold/run.ts claude-haiku-5-5` (needs the `claude` CLI). There is no bundled skill yet; the reference and the JSON diagnostics are the interface.
-
-<a id="the-gate"></a>
-
-## The gate
-
-`make gate` runs C-TOPS 0.2. A layer that did not run is never reported as a pass, and an empty result is a failure.
-
-| # | Layer | Passes when |
-|---|---|---|
-| 1 | hygiene | the toolchain matches its pin; every file is in `clang-format` layout |
-| 2 | build | every module builds at `-O2` with the pinned warnings, `-Werror` and every trap |
-| 3 | tests | every module's test passes under ASan and UBSan, no recovery |
-| 4 | coverage | every module meets its class's line floor |
-| 5 | crap | no function above its class's change-risk cap; `if (…) goto cleanup;` costs nothing |
-| 6 | mutation | no unexplained surviving mutant; every mutant runs under ASan |
-| 7 | memory | the clang static analyzer reports nothing |
-| 8 | parity | the same results at `-O0`, `-O2` and `-O3` |
-| 9 | thread | ThreadSanitizer is clean where the class requires it |
-| 10 | evidence | no claim refuted |
-| 11 | spec | no spec gap; every "equivalent" mutation acknowledgement survives CBMC |
-| 12 | fuzz | tier 2, not mapped yet |
-| ★ | laws | each of 39 laws reads its own evidence; none refuses |
-
-Each law guards one condition from [C-POIRE](poire/C-POIRE.md) and names its reader. Four conditions are guidance only and are always reported as not evaluated.
-
-<a id="evidence"></a>
-
-## Evidence
-
-Every number comes from a command in this repository.
-
-| Experiment | Result |
-|---|---|
-| The gate on this repository | **Pass.** 13 layers, 39 laws; 33 claims: 28 proven, 5 checked; 139 mutants: 116 killed, the rest acknowledged or not viable. 755 s cold, 45 s warm |
-| Law mutation, first run | 15 spec gaps in five functions, each with a counterexample. Four laws written; gaps fell to 0 |
-| Subset fixtures | Inline asm, statement expressions, `_Generic`, computed goto and pointer-integer casts each refused; byte views and sugar macros pass |
-| Forgery rounds | Two rounds against the earlier denylist got 6 of 6, then 3 of 3, past it before each patch. The allowlist replaced it |
-| Cold start | 18/18 first-pass green across three model sizes, median one attempt |
-| Proof speed | One law went from over ten minutes to 0.24 s by changing time to seconds plus nanoseconds |
-| Modi | One source builds native, and wasm32 with zero imports; the pure build is bit-identical to native |
-
-The account, with every defect found along the way, is in [§14 of the specification](docs/CARAT.md).
-
-<a id="limits"></a>
-
-## Limits
-
-- **Use after free across files is not covered.** A `str8` view into a `bytebuf` goes stale when the buffer grows, and nothing stops a caller keeping it. Generational handles are designed, not built.
-- **Race freedom is tested, not proven.** Tiers say which primitives are reachable; ThreadSanitizer looks for races.
-- **Soundness is by allowlist.** Every guarantee holds for code the inspector accepts. Blind forgery rounds against the allowlist are the next experiment.
-- **Proofs carry no certificates.** "Proven" means CBMC 6.11 found no counterexample.
-- **Law mutation is bounded.** "Equivalent" means equal for lengths up to 8. In this repository 29 of 85 mutants are undecided, mostly timeouts in `histo` and `bytebuf_join`; undecided is reported as undecided.
-- **One label.** `carat_untrusted_bytes` exists; generic labels need a type system C lacks.
-- **macOS and Apple clang 21 only**, for now.
-
-<a id="status"></a>
-
-## Status
-
-`0.0.1` is a working prototype and a specification under review. The roadmap, in the order each item settles something:
-
-1. Blind forgery rounds against the subset
-2. Generational handles at the datum boundary
-3. `-fbounds-safety` with `__counted_by` (available in Apple clang 21)
-4. libclang through Bun FFI in place of AST dumps
-5. A wasm parity build and a fuzz layer
-6. Signed datum locks, then certified proofs
+- **Two-speed law mutation ("falsify in 10 ms, certify in seconds").** Insert a fast concrete differential fuzz pass between claims checking and CBMC equivalence, with shrinkable buffer capacities (`-DCARAT_SPEC_SMALL_CAP`) and trap-equivalence checks. Obvious spec gaps fail in milliseconds with concrete witnesses; CBMC runs only on survivors, pushing cold spec runs under a minute and spec coverage past 95%.
+- **Zero-cost local view invalidation (`CARAT_VIEW_OF`) + generational handles.** Intraprocedural dataflow over `carat.facts/1` catches stale `str8` views, self-aliasing calls (`bytebuf_append(&b, bytebuf_view(&b))`), and stack-escaping views at compile time with zero runtime overhead; generational handles (`{ index, gen }`) cover cross-file and stored references.
+- **Linear must-close typestate (`CARAT_OPENS` / `CARAT_CLOSES`).** Enforce C's single-exit `goto cleanup` discipline mechanically so every `carat_scope_open`, `bytebuf`, or lock is guaranteed closed or moved on every return path.
+- **Deterministic Simulation Testing (`CARAT_SIM` modus).** Because Carat already bans ambient authority, swapping `carat_cap.c` and `carat_task.c` for a seed-driven simulation runtime gives every Carat service reproducible virtual time, deterministic task scheduling, forced partial I/O, and deterministic OOM injection (`BYTEBUF_NO_MEMORY` coverage) for free.
+- **Generalized sealed labels (`CARAT_SEALED` / `CARAT_EXITS`) and static stack byte budgets (`CARAT_STACK_MAX`).** Extend the transitive privacy engine to arbitrary taint labels (`secret`, `pii`) without C generics, and sum LLVM frame sizes across acyclic call graphs to prove hard byte-level stack ceilings.
+- **Proof-carrying C ABI (`carat-ffi`).** Bundle `{ name.h, carat.facts/1, signed datum.lock, evidence/ledger.json }` so Rust and Hedron callers can verify at compile time that an `extern "C"` dependency is hash-pinned, `CARAT_TOTAL`, `alloc=0`, and capability-clean—plus optional cvc5/Alethe/Carcara proof certificates and verified guard elision for proven hot paths.
 
 ## Documentation
 
-| Document | What it is |
+| Document | Contents |
 |---|---|
-| [docs/CARAT.md](docs/CARAT.md) | The 0.0.1 specification: rules, dialect, cost model, prover, law mutation, rule codes, roadmap |
-| [poire/C-POIRE.md](poire/C-POIRE.md) | C-POIRE 0.3: the condition catalog and its cures, as gated code |
-| [tops/C-TOPS.md](tops/C-TOPS.md) | C-TOPS 0.2: the gate protocol |
-| [docs/REFERENCE.md](docs/REFERENCE.md) | The agent-facing reference |
-| [CASE.md](CASE.md) | The original counter-brief to the Hedron language sketch, filed under the codename Calx |
+| [`docs/CARAT.md`](docs/CARAT.md) | Full v0.0.1 specification: rules, dialect, cost model, prover, law mutation, §17 architecture, rule codes |
+| [`poire/C-POIRE.md`](poire/C-POIRE.md) | C-POIRE 0.3 condition catalog and gated C23 cures |
+| [`tops/C-TOPS.md`](tops/C-TOPS.md) | C-TOPS 0.2 gate protocol, layer dependencies, CRAP, mutation, and law mutation |
+| [`docs/REFERENCE.md`](docs/REFERENCE.md) | Compact agent-facing dialect reference (15.1 KB with headers) |
+| [`CASE.md`](CASE.md) | Original counter-brief and cross-examination (historical; superseded by `docs/CARAT.md`) |
 
 ## Repository layout
 
 ```text
-include/      the dialect (carat.h), capabilities, structured tasks
-src/          the trusted runtime: 102 lines
+include/      dialect header (carat.h), capabilities (carat_cap.h), structured tasks (carat_task.h)
+src/          trusted C runtime (102 non-blank lines)
 examples/     gated modules: ratelimit, port, str8, arena, bytebuf, histo, gate, main
-tools/        carat.ts (the inspector), ctops.ts (the gate)
-tests/        a test per module, and the fixture suite (neg.test.ts)
-neg/          false promises, forgeries and subset escapes every rule must catch
-tops/         laws.yaml, class profiles, the C-TOPS protocol
-poire/        the C-POIRE catalog
-evidence/     the proof ledger and the law-mutation cache
-cold/         the cold-start suite and its results
-experiments/  datum, mutant, latency and gate-teeth experiments
-web/          the web and pure modi (wasm32)
+tools/        carat.ts (inspector & prover), ctops.ts (C-TOPS gate runner)
+tests/        unit tests per module + neg.test.ts fixture suite
+neg/          negative fixtures: false promises, C-POIRE traps, subset escapes, forgery rounds 1–3, cost attacks
+tops/         laws.yaml, class profiles, C-TOPS protocol mirror
+poire/        C-POIRE catalog mirror
+evidence/     proof ledger (ledger.json) and law-mutation verdict cache (spec.json)
+cold/         cold-start agent benchmark suite and results
+experiments/  datum, mutant, latency, and gate-teeth experiments
+web/          wasm32 pure and web handler targets
 ```
 
 ## Contributing
 
-A change is done when `make gate` passes. Run `bun test` for the fixtures and `bun tools/carat.ts check` for the rules while you work. A new rule needs a fixture in `neg/` that it catches and a control that it lets through. A new law goes in the datum, beside the function it pins.
+A change is ready when `bun test` and `make gate` pass. Every new inspector rule should land with both a negative fixture in `neg/` that triggers it and a control case that passes clean. New behavioral laws belong in the module's header next to the function they constrain.
 
-Reviews that break something are the most useful kind. §20 of the [specification](docs/CARAT.md) lists what to attack first.
+Security and soundness reviews are especially welcome—see §20 of [`docs/CARAT.md`](docs/CARAT.md) for the highest-value attack surfaces.
