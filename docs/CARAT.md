@@ -9,6 +9,7 @@ supersedes: "Calx counter-brief (CASE.md, 2026-11-30); Calx was the codename"
 domain: foundry
 created: "2026-12-01"
 updated: "2026-12-01"
+architecture: "decided 2026-12-01 (§17); not yet built"
 owner: "Evan Pincham"
 author: "Claude Code (Opus 5.5, Halo copilot, castle), at Evan's direction"
 reviewers: ["Gemini (cross-review, by Evan's arrangement)"]
@@ -54,6 +55,7 @@ Carat is a prototype that runs. Everything in §1 to §13 is implemented and exe
 | C-TOPS gate | Built. 13 layers, 39 laws |
 | Memory safety | Partial by design. §12 says exactly which parts |
 | Portability | macOS, Apple clang 21 only. Linux and GCC untested |
+| Architecture | Decided 2026-12-01 (§17), not yet built. Today one TypeScript file reads C, judges it and orchestrates |
 
 ---
 
@@ -294,7 +296,7 @@ Functions marked `CARAT_LIB` or `CARAT_CAPABILITY` are boundaries: reviewed by h
 
 ### 9.4 What the subset does not close
 
-The allowlist bounds the forms. It does not prove that the allowed forms cannot forge. A sequence of allowed operations might still build a private value: for example, a byte view written through `memcpy` into a struct that holds a capability. The privacy rules catch the direct paths, `memcpy` into a foreign private type included (`PRIV-004` fires on the implicit `void *` conversion). Whether the remaining set closes is the question §17's blind forgery rounds exist to answer.
+The allowlist bounds the forms. It does not prove that the allowed forms cannot forge. A sequence of allowed operations might still build a private value: for example, a byte view written through `memcpy` into a struct that holds a capability. The privacy rules catch the direct paths, `memcpy` into a foreign private type included (`PRIV-004` fires on the implicit `void *` conversion). Whether the remaining set closes is the question §16's blind forgery rounds exist to answer; §17.5 adds a proof over a model.
 
 ---
 
@@ -430,6 +432,8 @@ Carat trusts:
 
 Hedron plans a small kernel with certificate replay. Carat has no certificates. Replacing CBMC's solver with one that emits checkable proofs (cvc5 to Alethe, checked by Carcara) would certify the solver's answer. It would not certify CBMC's translation of C into a formula, which stays trusted; §16 says so.
 
+Under the architecture of §17 the base changes shape: the C++ extractor and clang take over reading C, the Rust judge's rules gain Lean models with stated omissions, and Bun drops out of the trusted base, since orchestration decides nothing about soundness.
+
 ---
 
 ## 14. Evidence to date
@@ -479,25 +483,115 @@ E10 found what E12 needed a human for. Fifteen mutants changed behaviour while e
 
 ## 16. Roadmap
 
-Ordered by what each item settles.
+Ordered by what each item settles. The architecture of §17 comes first, because every later item builds on its facts; its milestones are proposed in §17.7 and not yet sanctioned.
 
-1. **Blind forgery rounds against the subset.** Agents that see only the reference attack the capabilities and private types, five rounds. Bar: root causes reach zero. If they do not, the case for a new language (Hedron) wins on soundness.
+0. **The architecture of §17:** the facts schema and C++ extractor, Zig builds, Lean models, then the Rust judge.
+1. **Blind forgery rounds against the subset**, run against the extractor-based checker. Agents that see only the reference attack the capabilities and private types, five rounds. Bar: root causes reach zero. If they do not, the case for a new language (Hedron) wins on soundness.
 2. **Generational handles at the datum boundary.** An owner hands out `{ uint32_t index; uint32_t gen; }` handles instead of raw pointers; every use checks the generation. A rule then forbids a public datum function from returning a raw pointer into an owner except as a view type documented as invalidated by mutation. Measures: run-time cost per access, and the Juliet use-after-free cases.
 3. **`-fbounds-safety`.** Apple clang 21 accepts `-fbounds-safety` and `__counted_by` (checked on castle). Annotate `str8` and the byte-pair parameters and measure what it catches beyond the trap flags.
-4. **libclang through Bun FFI.** Replace the text-AST and JSON-AST parses with one structured walk; read annotations as `AnnotateAttr` cursors. Faster and less brittle; no change to soundness. IR stays the source for costs, because laws nobody calls never reach the IR.
-5. **A wasm parity leg.** Build each pure module for wasm32 with zero imports and compare its results with native, as a fourth parity build.
+4. ~~libclang through Bun FFI.~~ Superseded by the C++ extractor (§17.2): libclang's C API exposes annotations but not cast kinds, which the subset needs.
+5. **A wasm parity leg.** Folded into §17.4: Zig builds the whole test suite for wasm32 with WASI, not only the pure modules.
 6. **A fuzz layer.** libFuzzer on every `CARAT_PARSER`.
 7. **Law mutation, wider.** Model `(T *, n)` pairs of any element type; deep-compare owners without observers; cut the timeout count.
 8. **Signing.** `datum.lock` signed with a fleet key (`ssh-keygen -Y sign`), so accepting a weakened promise has an author.
 9. **Certificates.** cvc5 with Alethe proofs checked by Carcara for the solver step, reported as its own grade above `proven`.
-10. **Portability.** Linux with upstream clang, then GCC for the build (annotations vanish there; the inspector still needs clang).
+10. **Portability.** Linux through Zig's cross-compilation (§17.4), then GCC for the build (annotations vanish there; the inspector still needs clang).
 11. **The runtime header's flag.** Give `carat_task.h` one layout under every flag, or split the pure runtime into its own datum, so the one exception in §2.2 goes away.
 
 The six settling experiments from the brief remain open: scale (port a 2 to 5 KLOC C library), blind forgery, cold start across model families with agents choosing their own measures, paper parity against Hedron, memory, and certificates.
 
 ---
 
-## 17. Command reference
+## 17. Architecture
+
+Decided 2026-12-01. Not yet built: every part of Carat 0.0.1 still runs as one TypeScript inspector and one TypeScript gate. This section fixes where each job goes, so the move can happen one seam at a time without changing what Carat promises.
+
+### 17.1 One job per language
+
+| Language | Job | Owns | Never does |
+|---|---|---|---|
+| **C++** | Read C | the extractor: a clang plugin and an LLVM pass that write `carat.facts/1` | judge anything |
+| **Rust** | Judge | the rules over facts, proof and equivalence driver generation, the `carat` binary | parse C, run tools |
+| **TypeScript (Bun)** | Run things | the C-TOPS gate, mutation scheduling, CBMC runs, the ledger and caches, reports, the cold-start suite | read C, decide a rule |
+| **Zig** | Build for other targets | `zig cc` builds for Linux and for wasm32 with WASI, as parity runs | analysis |
+| **Lean 4** | Prove the rules sound | small models of the rules and theorems over them, each with a list of what it leaves out | prove properties of C programs |
+
+The seams are files with schemas: facts (C++ to Rust or TypeScript), diagnostics and drivers (Rust to TypeScript), the ledger and report (TypeScript to people and agents). A seam can be read by either side, so the judge can move from TypeScript to Rust without the extractor or the gate noticing.
+
+```text
+        clang + plugin + LLVM pass (C++)
+  .c/.h ───────────────────────────────▶ carat.facts/1 (JSON, one per module)
+                                               │
+                                               ▼
+                                judge (TypeScript today, Rust later)
+                                     │                    │
+                  carat.diagnostic/1 ◀┘                    └▶ proof and equivalence drivers (C)
+                                     │                    │
+                                     ▼                    ▼
+                         C-TOPS gate (Bun) ◀──── CBMC verdicts, ledger, spec cache
+                                     │
+                    zig cc parity builds (Linux, wasm32-wasi)
+
+                Lean models ── prove ──▶ the rules the judge applies
+```
+
+### 17.2 C++: the extractor
+
+A clang plugin walks the semantic AST of each translation unit and an LLVM pass walks its IR, in the same compile, and together they write one facts file per module. Clang's C++ API is the only interface that exposes everything the rules need. The C API (libclang) exposes annotations and operator kinds but not cast kinds, so Zig and Rust cannot do this job through it.
+
+The extractor builds against Homebrew LLVM 23, which ships the headers and libraries Apple clang lacks. The analysis pin therefore moves from Apple clang 21 to Homebrew LLVM 23. Apple clang remains a supported build compiler, checked by the parity layer.
+
+### 17.3 The facts schema
+
+`carat.facts/1` is the boundary every other part depends on, so it is specified before any extractor code is written. One document per module:
+
+| Field | Holds | Replaces |
+|---|---|---|
+| `toolchain` | clang and LLVM versions, flags | nothing (new) |
+| `functions[]` | name, linkage, annotations, parameter and return types, calls, functions named as values, indirect calls, atomics, trap sites, variable-length copies, inline asm, run-time stack allocations | regexes over textual IR; header regexes for parameters and return types |
+| `bodies[]` | per function: every node kind and cast kind (with source and target types) that occurs, with locations | the JSON-AST walk of the subset and privacy rules |
+| `records[]` | name, owner module, fields with types and privacy, size, alignment, padding | header regexes for struct fields |
+| `datum` | the header's items in canonical form, with annotation strings | the text-AST dump behind the datum hash |
+| `macros[]` | function-like macros in the datum, with bodies | the text rules' line scan |
+| `claims[]` | laws, invariants, generators, evidence floors | header regexes in the prover |
+
+The oracle for the move is the current checker. The facts-based judge must produce the same diagnostics on every fixture in `neg/` and on the project, and the gate must give the same verdicts, before the old reading code is deleted.
+
+CBMC's results move to its own JSON output (`--json-ui`) in the same step.
+
+### 17.4 Zig: builds for other targets
+
+`zig cc` is a self-contained C compiler with C library headers for many targets. Carat uses it for two parity runs: the test suite built for Linux, and the test suite built for wasm32 with WASI and run in a WebAssembly runtime. The second replaces the narrower "pure modules only" leg. Zig bundles its own clang, so its builds are parity checks against the analysis compiler, never the source of analysis.
+
+### 17.5 Lean 4: the rules, proved sound in models
+
+Following safe-c, which proves its 46 rules sound in small Lean 4 models and publishes what each model leaves out, Carat proves four theorems:
+
+1. **The Datum Rule composes.** If every module's habit meets its datum, the whole program meets every datum. This is what makes judging a caller by the callee's datum alone safe.
+2. **Measures are upper bounds.** Costs, capabilities and tiers, merged over the call graph with datums at module boundaries, never undercount, functions named as values included.
+3. **The subset cannot forge.** In a model of the allowed node and cast kinds, no expression produces a value of another module's private type except through that module's functions.
+4. **Law mutation is honest.** A `gap` implies a difference a caller can observe through the datum; an `equivalent` holds within its stated bounds.
+
+What Lean does not cover: whether clang and the extractor report a program faithfully. That stays tested (the fixtures and blind rounds), the same split Rust has with RustBelt.
+
+### 17.6 What does not change
+
+The dialect header, the rule codes, `carat.diagnostic/1`, the ledger format, the spec cache, the C-TOPS layers and laws, and every promise in §1 to §12. The architecture changes how Carat reads and judges C, never what it requires of C.
+
+### 17.7 Proposed milestones
+
+Proposed, not sanctioned. Each states its exit bar in advance.
+
+| # | Milestone | Done when |
+|---|---|---|
+| A1 | Facts | `carat.facts/1` has a JSON Schema; the C++ extractor emits it for every module; the TypeScript judge reads only facts; diagnostics on every fixture and on the project match the 0.0.1 checker exactly; the gate passes with identical verdicts; no regex in the judge reads C source, IR or AST dumps; CBMC output is read as JSON |
+| A2 | Builds | the test suite passes under `zig cc` for Linux (run in a container) and for wasm32-wasi (run in a WebAssembly runtime), as gate parity runs |
+| A3 | Proofs | theorems 1 and 3 check in Lean 4 with a stated "not modeled" list each; the gate runs the Lean build as a layer |
+| A4 | Judge | a Rust `carat` binary reproduces A1's diagnostics and drivers exactly; the TypeScript judge is deleted; theorems 2 and 4 check |
+| B1 | Forgery | five blind attack rounds against A1's checker; no new root cause in the last two |
+| B2 | Scale | a 2 to 5 KLOC C library ported; annotations under 10% of lines, under one false positive per KLOC, `total` proven on every parser |
+
+## 18. Command reference
 
 ```sh
 bun tools/carat.ts check [files...] [--json]   # every rule; carat.diagnostic/1 lines with --json
@@ -524,7 +618,7 @@ Every error carries a patch. Notes (`SLACK-*`, `I-001`, `I-002`, `O-001`) never 
 
 ---
 
-## 18. Rule codes
+## 19. Rule codes
 
 | Code | Fires when | C-TOPS law |
 |---|---|---|
@@ -563,7 +657,7 @@ Every error carries a patch. Notes (`SLACK-*`, `I-001`, `I-002`, `O-001`) never 
 
 ---
 
-## 19. For the reviewer
+## 20. For the reviewer
 
 Gemini reviews this specification and the code; this section says where to push.
 
@@ -582,13 +676,14 @@ Gemini reviews this specification and the code; this section says where to push.
 
 ---
 
-## 20. Decisions and changes in 0.0.1
+## 21. Decisions and changes in 0.0.1
 
 - **Renamed** from the codename Calx to Carat. Prefix `CARAT_` / `carat_`, rule codes `CARAT-*`. Never shortened to `CRT_`, which belongs to the C runtime.
 - **Accepted from the 2026-12-01 Gemini review:** the AST allowlist (§9), law mutation (§11), a narrow datum macro rule (§2.2 `HDR-004`), and a budget for the agent reference (15.1 KB with the three headers, under the proposed 16 KB).
-- **Accepted in spirit, not built:** generational handles at the datum boundary (§16.2), libclang (§16.4), the wasm parity leg (§16.5), two-speed verification. The spec cache gives the second speed for law mutation: unchanged modules cost nothing.
+- **Accepted in spirit, not built:** generational handles at the datum boundary (§16.2), the wasm parity leg (now §17.4), two-speed verification. libclang was considered and superseded by the C++ extractor (§17.2). The spec cache gives the second speed for law mutation: unchanged modules cost nothing.
 - **Declined as stated:** "cross-file use after free largely evaporates by construction" with slices at the boundary. A slice that crosses a header is itself the use-after-free risk (§12.6). "Cryptographically signed datums": they are hashed (§10.6). Certificates via Carcara certify the solver, not the translation (§13).
 - **Corrected** in the brief: the signing claim and the etymology.
+- **Architecture decided** (§17): one job per language, with files as the seams. C++ reads C, Rust judges, TypeScript runs things, Zig builds for other targets, Lean proves the rules sound in models.
 
 ### Defects found while building 0.0.1
 

@@ -47,7 +47,7 @@ function run(cmd: string[], opts: { allowFail?: boolean; timeout?: number } = {}
 // ---------------------------------------------------------------- foreign datums
 // The "types file" for libc: what each foreign function costs and what
 // authority it needs. Anything not listed is CARAT-FFI-001.
-const LIBC: Record<string, { alloc?: number; sync?: number; tier?: Tier; sink?: string; trap?: boolean; raw_thread?: boolean; banned?: string }> = {
+const LIBC: Record<string, { alloc?: number; sync?: number; dispatch?: number; tier?: Tier; sink?: string; trap?: boolean; raw_thread?: boolean; banned?: string }> = {
   gets: { banned: "a bounded read through a capability" }, strcpy: { banned: "memcpy with a known length, or str8" },
   __strcpy_chk: { banned: "memcpy with a known length, or str8" }, strcat: { banned: "bytebuf_append" },
   __strcat_chk: { banned: "bytebuf_append" }, sprintf: { banned: "snprintf" }, __sprintf_chk: { banned: "snprintf" },
@@ -58,7 +58,7 @@ const LIBC: Record<string, { alloc?: number; sync?: number; tier?: Tier; sink?: 
   malloc: { alloc: 1 }, calloc: { alloc: 1 }, realloc: { alloc: 1 }, reallocf: { alloc: 1 },
   aligned_alloc: { alloc: 1 }, posix_memalign: { alloc: 1 }, strdup: { alloc: 1 }, strndup: { alloc: 1 },
   free: {}, memcmp: {}, memchr: {}, strlen: {}, strnlen: {}, strcmp: {}, strncmp: {}, snprintf: {},
-  memcpy: {}, memmove: {}, memset: {}, memset_explicit: {}, qsort: {}, bsearch: {},
+  memcpy: {}, memmove: {}, memset: {}, memset_explicit: {}, qsort: { dispatch: 1 }, bsearch: { dispatch: 1 },
   __memcpy_chk: {}, __memmove_chk: {}, __memset_chk: {}, __snprintf_chk: {}, __strlen_chk: {},
   pthread_mutex_lock: { sync: 1, tier: "shared" }, pthread_mutex_unlock: { sync: 1, tier: "shared" },
   pthread_mutex_trylock: { sync: 1, tier: "shared" }, pthread_mutex_init: {}, pthread_mutex_destroy: {},
@@ -118,6 +118,25 @@ function parseIR(file: string, ir: string): Module {
     list.push(strs.get(m[2]!) ?? "");
     ann.set(m[1]!, list);
   }
+  // Global initializers (e.g. static function-pointer tables) can hide callbacks/callees.
+  const globalRaw = new Map<string, Set<string>>();
+  for (const m of ir.matchAll(/^@([\w.$]+)\s*=\s*(.*)$/gm)) {
+    const gn = m[1]!, rhs = m[2]!;
+    if (gn.startsWith(".str") || gn.startsWith("llvm.")) continue;
+    const refs = new Set<string>();
+    for (const r of rhs.matchAll(/@([\w.$]+)/g)) if (!r[1]!.startsWith(".str") && !r[1]!.startsWith("llvm.")) refs.add(r[1]!);
+    if (refs.size) globalRaw.set(gn, refs);
+  }
+  const expandGlobal = (gn: string, seen = new Set<string>()): string[] => {
+    if (seen.has(gn)) return [];
+    seen.add(gn);
+    const out: string[] = [];
+    for (const t of globalRaw.get(gn) ?? []) {
+      if (globalRaw.has(t)) out.push(...expandGlobal(t, seen));
+      else out.push(t);
+    }
+    return out;
+  };
   const fns: Fn[] = [];
   const lines = ir.split("\n");
   for (let i = 0; i < lines.length; i++) {
@@ -125,19 +144,25 @@ function parseIR(file: string, ir: string): Module {
     if (!d) continue;
     const internal = /\b(internal|private)\b/.test(d[1]!);
     const name = d[2]!;
+    const refSet = new Set<string>();
     const f: Fn = {
       key: internal ? `${mod}::${name}` : name, name, module: mod, file, internal,
       ann: ann.get(name) ?? [], calls: [], refs: [], indirect: 0, atomics: 0, guards: 0, bulk: 0, asm: 0, dynStack: 0,
     };
     for (i++; i < lines.length && lines[i] !== "}"; i++) {
       const l = lines[i]!;
-      // a function named as a value (a callback argument, a stored pointer)
-      const calleeAt = l.match(/\b(?:call|invoke)\b[^(]*?([@%][\w.$"-]+)\(/)?.index ?? -1;
-      for (const r of l.matchAll(/(?:ptr|\(\)\*?)\s+(?:noundef\s+)?@([\w.$]+)/g))
-        if (!r[1]!.startsWith(".str") && !r[1]!.startsWith("llvm.") && r.index! > calleeAt) f.refs.push(r[1]!);
+      const c = l.match(/\b(?:call|invoke)\b[^(]*?([@%][\w.$"-]+)\(/);
+      // Scan arguments of call/invoke (never the callee itself, which caused double-counting
+      // on pointer-returning functions) and all operands of non-call instructions.
+      const scanText = c ? l.slice(c.index! + c[0].length) : l;
+      for (const r of scanText.matchAll(/@([\w.$]+)/g)) {
+        const sym = r[1]!;
+        if (sym.startsWith(".str") || sym.startsWith("llvm.")) continue;
+        if (globalRaw.has(sym)) for (const t of expandGlobal(sym)) refSet.add(t);
+        else refSet.add(sym);
+      }
       if (/=\s*alloca\b[^,]*,\s*i\d+\s+%/.test(l)) f.dynStack++;
       if (/\b(atomicrmw|cmpxchg)\b|\bload atomic\b|\bstore atomic\b|^\s*fence\b/.test(l)) f.atomics++;
-      const c = l.match(/\b(?:call|invoke)\b[^(]*?([@%][\w.$"-]+)\(/);
       if (/\bcall\b.*\basm\b/.test(l)) { f.asm++; continue; }
       if (!c) continue;
       const callee = c[1]!;
@@ -145,12 +170,18 @@ function parseIR(file: string, ir: string): Module {
       const cn = callee.slice(1);
       if (cn === "llvm.ubsantrap" || cn === "llvm.trap") { f.guards++; continue; }
       if (/^llvm\.(memcpy|memmove)/.test(cn)) {
-        if (!/i64 \d+, i1 (false|true)\)/.test(l)) f.bulk++;
+        if (!/i(?:32|64)\s+\d+,\s*i1\s+(?:false|true)\)/.test(l)) f.bulk++;
         continue;
+      }
+      if (cn === "memcpy" || cn === "memmove" || cn === "__memcpy_chk" || cn === "__memmove_chk") {
+        const argList = l.slice(c.index! + c[0].length).split(")")[0] ?? "";
+        const lenArg = argList.split(",")[2] ?? "";
+        if (!/^\s*i(?:32|64)\s+(?:noundef\s+)?\d+\s*$/.test(lenArg)) f.bulk++;
       }
       if (cn.startsWith("llvm.")) continue;
       f.calls.push(cn);
     }
+    f.refs = [...refSet];
     fns.push(f);
   }
   return { name: mod, file, header: headerFor(file), fns };
@@ -162,8 +193,9 @@ function annValue(f: Fn, prefix: string): string | undefined {
   return a === undefined ? undefined : a.slice(prefix.length);
 }
 const has = (f: Fn, a: string) => f.ann.includes(a);
-const boundary = (f: Fn) =>
+const hasBoundaryAnn = (f: Fn) =>
   f.ann.some((a) => a.startsWith("carat:lib:") || a.startsWith("carat:capability:"));
+const boundary = (f: Fn) => !f.internal && hasBoundaryAnn(f);
 function declaredCost(f: Fn): Partial<Record<CostKind, number>> {
   const spec = annValue(f, "carat:cost:");
   const out: Partial<Record<CostKind, number>> = {};
@@ -269,6 +301,7 @@ class Program {
       if (!lib) { m.foreign.push(site("foreign", `${c} has no datum (no entry in the libc types table)`)); for (const k of COST_KINDS) if (k !== "rc") m.cost[k] = INF; continue; }
       if (lib.alloc) { m.cost.alloc += lib.alloc; m.derivation.push(site("alloc", `${c}() in ${f.name}`)); }
       if (lib.sync) { m.cost.sync += lib.sync; m.derivation.push(site("sync", `${c}() in ${f.name}`)); }
+      if (lib.dispatch) { m.cost.dispatch += lib.dispatch; m.bounded = false; m.derivation.push(site("dispatch", `${c}() in ${f.name}`)); }
       if (lib.tier && tierIx(lib.tier) > tierIx(m.tier)) m.tier = lib.tier;
       if (lib.sink) m.sinks.push(site(lib.sink, `${c}() in ${f.name}`));
       if (lib.trap) { m.cost.guard += 1; m.derivation.push(site("guard", `${c}() in ${f.name}`)); }
@@ -288,6 +321,8 @@ const note = (d: Omit<Diag, "severity">) => diags.push({ ...d, severity: "note" 
 const fmtN = (n: number) => (n === INF ? "unbounded" : String(n));
 
 function checkFn(p: Program, f: Fn) {
+  if (f.internal && hasBoundaryAnn(f))
+    err({ code: "CARAT-ALLOW-001", module: f.module, fn: f.name, message: `static function '${f.name}' cannot declare CARAT_LIB or CARAT_CAPABILITY: boundaries must live in the datum`, patch: `remove the boundary annotation, or declare a reviewed public boundary in the datum` });
   if (boundary(f)) return;
   const m = p.measure(f);
   const isMain = f.name === "main";
@@ -373,8 +408,8 @@ const CAST_EXPLICIT = new Set([
   "IntegralCast", "NoOp", "ToVoid", "IntegralToFloating", "FloatingCast", "FloatingToIntegral",
   "IntegralToBoolean", "NullToPointer",
 ]);
-const VOIDP = /^(const\s+)?(volatile\s+)?void\s*\*\s*(const\s*)?$/;
-const BYTEP = /^(const\s+)?(void|char|unsigned char|signed char|uint8_t|int8_t)\s*\*\s*(const\s*)?$/;
+const VOIDP = /^(const\s+)?(volatile\s+)?void\s*\*\s*(const\s*|restrict\s*|volatile\s*)*$/;
+const BYTEP = /^(const\s+)?(void|char|unsigned char|signed char|uint8_t|int8_t)\s*\*\s*(const\s*|restrict\s*|volatile\s*)*$/;
 function castAllowed(n: any): boolean {
   const k: string = n.castKind;
   const to: string = (n.type?.qualType ?? "").trim(), from: string = (n.inner?.[0]?.type?.qualType ?? "").trim();
@@ -398,38 +433,118 @@ function astRules(p: Program, file: string) {
     if (typeof loc.file === "string") lastFile = loc.file;
   };
   const projectFile = (f: string) => !f.startsWith("/");
+  const isRuntimeFile = (f: string) => f.startsWith("include/") || f.startsWith("src/");
   const ownerOf = (t: string) => (t.startsWith("carat_") ? "carat" : t.split("_")[0]!);
-  const moduleOwner = (m: string) => (m.startsWith("carat") ? "carat" : m);
-  // Pass 1: which types have private ('_') fields.
-  const recPrivate = new Map<string, boolean>();
-  const privateTypes = new Set<string>();
+  const moduleOwner = (m: string, f: string) => (isRuntimeFile(f) ? "carat" : m);
+  // Pass 1: resolve records, typedefs, field ownership, and transitive private containment.
+  type PrivOrigin = { owner: string; origin: string };
+  type RecInfo = { id: string; name?: string; anonKey?: string; fields: { id: string; name: string; qt: string; dqt: string }[]; directPriv: boolean };
+  const recs = new Map<string, RecInfo>();
+  const typedefs: { name: string; recId?: string; qt: string; dqt: string }[] = [];
   const findRecordId = (n: any): string | undefined => {
     if (!n || typeof n !== "object") return undefined;
     for (const k of ["ownedTagDecl", "decl"]) if (n[k]?.kind === "RecordDecl") return n[k].id;
     for (const ch of n.inner ?? []) { const r = findRecordId(ch); if (r) return r; }
     return undefined;
   };
+  let scanFile = file, scanLine = 0;
+  const scanTouch = (loc: any) => {
+    if (!loc || typeof loc !== "object") return;
+    for (const k of ["spellingLoc", "expansionLoc"]) scanTouch(loc[k]);
+    if (typeof loc.file === "string") scanFile = loc.file;
+    if (typeof loc.line === "number") scanLine = loc.line;
+  };
   const collect = (n: any) => {
     if (!n || typeof n !== "object") return;
-    if (n.kind === "RecordDecl" && n.inner) recPrivate.set(n.id, n.inner.some((f: any) => f.kind === "FieldDecl" && /^_[a-z]/.test(String(f.name ?? ""))));
+    scanTouch(n.loc); scanTouch(n.range?.begin);
+    if (n.kind === "RecordDecl" && n.inner) {
+      const fields = (n.inner as any[]).filter((f) => f.kind === "FieldDecl").map((f) => ({
+        id: String(f.id ?? ""), name: String(f.name ?? ""), qt: String(f.type?.qualType ?? ""), dqt: String(f.type?.desugaredQualType ?? ""),
+      }));
+      const anonKey = !n.name && typeof n.loc?.col === "number" ? `at ${scanFile}:${scanLine}:${n.loc.col}` : undefined;
+      recs.set(n.id, { id: n.id, name: n.name || undefined, anonKey, fields, directPriv: projectFile(scanFile) && fields.some((f) => f.name.startsWith("_")) });
+    }
+    if (n.kind === "TypedefDecl" && typeof n.name === "string") {
+      const recId = findRecordId(n);
+      if (recId && recs.has(recId) && !recs.get(recId)!.name) recs.get(recId)!.name = n.name;
+      typedefs.push({ name: n.name, recId, qt: String(n.type?.qualType ?? ""), dqt: String(n.type?.desugaredQualType ?? "") });
+    }
     for (const ch of n.inner ?? []) collect(ch);
   };
   collect(j);
-  const collectTypedefs = (n: any) => {
-    if (!n || typeof n !== "object") return;
-    if (n.kind === "TypedefDecl") { const id = findRecordId(n); if (id && recPrivate.get(id)) privateTypes.add(n.name); }
-    if (n.kind === "RecordDecl" && n.name && recPrivate.get(n.id)) privateTypes.add(n.name);
-    for (const ch of n.inner ?? []) collectTypedefs(ch);
+  const fieldOwner = new Map<string, { typeName: string; owner: string }>();
+  const directPrivate = new Map<string, PrivOrigin>();
+  const containsPrivate = new Map<string, PrivOrigin[]>();
+  const anonPrivate = new Map<string, PrivOrigin[]>();
+  const addPriv = (mp: Map<string, PrivOrigin[]>, k: string, items: PrivOrigin[]): boolean => {
+    const cur = mp.get(k) ?? [];
+    let changed = false;
+    for (const it of items) if (!cur.some((x) => x.owner === it.owner && x.origin === it.origin)) { cur.push(it); changed = true; }
+    if (cur.length) mp.set(k, cur);
+    return changed;
   };
-  collectTypedefs(j);
-  // A private type named in a qualType, owned by a module other than `here`.
-  const foreignPrivate = (qt: string | undefined, here: string) => {
-    if (!qt) return undefined;
-    for (const w of qt.replace(/[^\w]+/g, " ").split(" "))
-      if (privateTypes.has(w) && ownerOf(w) !== moduleOwner(here)) return w;
+  const wordsOf = (qt: string) => qt.replace(/[^\w]+/g, " ").split(" ").filter(Boolean);
+  for (const r of recs.values()) {
+    if (r.name) {
+      const own = ownerOf(r.name);
+      for (const f of r.fields) if (f.id) fieldOwner.set(f.id, { typeName: r.name, owner: own });
+      if (r.directPriv) {
+        directPrivate.set(r.name, { owner: own, origin: r.name });
+        addPriv(containsPrivate, r.name, [{ owner: own, origin: r.name }]);
+      }
+    }
+  }
+  // Fixed-point propagation across typedef aliases and enclosing structs/unions.
+  let dirty = true;
+  while (dirty) {
+    dirty = false;
+    for (const td of typedefs) {
+      const src = td.recId ? recs.get(td.recId) : undefined;
+      if (src?.name && directPrivate.has(src.name) && !directPrivate.has(td.name)) {
+        directPrivate.set(td.name, directPrivate.get(src.name)!); dirty = true;
+      }
+      if (src?.name && containsPrivate.has(src.name))
+        if (addPriv(containsPrivate, td.name, containsPrivate.get(src.name)!)) dirty = true;
+      if (src?.anonKey && anonPrivate.has(src.anonKey))
+        if (addPriv(containsPrivate, td.name, anonPrivate.get(src.anonKey)!)) dirty = true;
+      for (const w of [...wordsOf(td.qt), ...wordsOf(td.dqt)]) {
+        if (directPrivate.has(w) && !directPrivate.has(td.name)) { directPrivate.set(td.name, directPrivate.get(w)!); dirty = true; }
+        if (containsPrivate.has(w) && addPriv(containsPrivate, td.name, containsPrivate.get(w)!)) dirty = true;
+      }
+    }
+    for (const r of recs.values()) {
+      const found: PrivOrigin[] = [];
+      for (const f of r.fields) {
+        for (const w of [...wordsOf(f.qt), ...wordsOf(f.dqt)]) if (containsPrivate.has(w)) found.push(...containsPrivate.get(w)!);
+        for (const [ak, ps] of anonPrivate) if (f.qt.includes(ak) || f.dqt.includes(ak)) found.push(...ps);
+      }
+      if (found.length) {
+        if (r.name && addPriv(containsPrivate, r.name, found)) dirty = true;
+        if (r.anonKey && addPriv(anonPrivate, r.anonKey, found)) dirty = true;
+      }
+    }
+  }
+  const foreignPrivate = (typeObj: any, here: string, hereFile: string, directOnly = false): PrivOrigin | undefined => {
+    const qt = typeof typeObj === "string" ? typeObj : String(typeObj?.qualType ?? "");
+    const dqt = typeof typeObj === "string" ? "" : String(typeObj?.desugaredQualType ?? "");
+    if (!qt && !dqt) return undefined;
+    const myOwner = moduleOwner(here, hereFile);
+    for (const w of [...wordsOf(qt), ...wordsOf(dqt)]) {
+      if (directOnly) {
+        const dp = directPrivate.get(w);
+        if (dp && dp.owner !== myOwner) return dp;
+      } else {
+        for (const p0 of containsPrivate.get(w) ?? []) if (p0.owner !== myOwner) return p0;
+      }
+    }
+    if (!directOnly) {
+      for (const [ak, ps] of anonPrivate)
+        if (qt.includes(ak) || dqt.includes(ak))
+          for (const p0 of ps) if (p0.owner !== myOwner) return p0;
+    }
     return undefined;
   };
-  const isPtr = (qt: string | undefined) => !!qt && (/\*\s*(const\s*)?$/.test(qt.trim()) || /\(\*\)/.test(qt));
+  const isPtr = (qt: string | undefined) => !!qt && (/\*\s*(const\s*|restrict\s*|volatile\s*)*$/.test(qt.trim()) || /\(\s*\*/.test(qt));
   // ---- C-POIRE detectors (CC-04, CC-05, CC-08, CC-11, CC-23, CC-24, CC-30) ----
   let loops = 0;
   const strip = (x: any): any => { while (x && (x.kind === "ImplicitCastExpr" || x.kind === "ParenExpr")) x = x.inner?.[0]; return x; };
@@ -488,68 +603,77 @@ function astRules(p: Program, file: string) {
     touch(n.loc); touch(n.range?.begin); touch(n.range?.end);
     if (n.kind === "FunctionDecl" && n.inner?.some((c: any) => c.kind === "CompoundStmt")) {
       fnName = n.name; fnFile = lastFile;
-    } else if (n.kind === "FunctionDecl" && !n.isImplicit && lastFile.endsWith(".c") && projectFile(lastFile) && n.storageClass !== "static"
-      && typeof n.name === "string" && ownerOf(n.name) !== moduleOwner(moduleName(lastFile))) {
-      err({ code: "CARAT-LINK-002", module: mod, fn: n.name, message: `${moduleName(lastFile)}.c declares its own prototype of ${n.name}; C links by name, so a different signature here forges the call`, patch: `include ${ownerOf(n.name)}'s datum instead` });
+    } else if (n.kind === "FunctionDecl" && !n.isImplicit && projectFile(lastFile) && !isRuntimeFile(lastFile) && n.storageClass !== "static"
+      && typeof n.name === "string" && n.name !== "main" && ownerOf(n.name) !== moduleOwner(moduleName(lastFile), lastFile)) {
+      err({ code: "CARAT-LINK-002", module: mod, fn: n.name, message: `${lastFile} declares its own prototype of ${n.name}; C links by name, so a different signature here forges the call`, patch: `include ${ownerOf(n.name)}'s datum instead` });
     }
-    const inProject = fnFile && projectFile(fnFile);
-    const here = fnFile ? moduleName(fnFile) : "";
-    if (n.kind === "MemberExpr" && typeof n.name === "string" && n.name.startsWith("_") && inProject && fnFile) {
-      const baseT: string = (n.inner?.[0]?.type?.qualType ?? "").replace(/\bconst\b|\bstruct\b|\*/g, "").trim();
-      const owner = ownerOf(baseT);
+    const fileNow = fnFile ?? lastFile;
+    const inProject = projectFile(fileNow) && !fileNow.startsWith("include/");
+    const here = moduleName(fileNow);
+    const scopeName = fnName ?? "(file scope)";
+    if (n.kind === "MemberExpr" && typeof n.name === "string" && n.name.startsWith("_") && inProject) {
+      const fInfo = n.referencedMemberDecl ? fieldOwner.get(String(n.referencedMemberDecl)) : undefined;
+      const baseT: string = fInfo?.typeName ?? (n.inner?.[0]?.type?.qualType ?? "").replace(/\b(const|volatile|restrict|struct)\b|\*/g, "").trim();
+      const owner = fInfo?.owner ?? ownerOf(baseT);
       const fobj = fnName ? p.resolve({ module: mod } as Fn, fnName) : undefined;
       if (baseT === "carat_untrusted_bytes") {
-        if (!(fobj && has(fobj, "carat:parser")) && !fnFile.endsWith("carat.h"))
-          err({ code: "CARAT-LABEL-001", module: mod, fn: fnName, message: `'${n.name}' of an Untrusted value read in ${fnName}, which is not a parser`, patch: `move the read into a CARAT_PARSER function and pass its result` });
-      } else if (owner && moduleOwner(here) !== owner) {
-        err({ code: "CARAT-PRIV-001", module: mod, fn: fnName, message: `private field '${n.name}' of ${baseT} read in ${fnName} (module ${here}); it belongs to ${owner}`, patch: `call ${owner}'s observer instead` });
+        if (!(fobj && has(fobj, "carat:parser")) && !fileNow.endsWith("carat.h"))
+          err({ code: "CARAT-LABEL-001", module: mod, fn: fnName, message: `'${n.name}' of an Untrusted value read in ${scopeName}, which is not a parser`, patch: `move the read into a CARAT_PARSER function and pass its result` });
+      } else if (owner && moduleOwner(here, fileNow) !== owner) {
+        err({ code: "CARAT-PRIV-001", module: mod, fn: fnName, message: `private field '${n.name}' of ${baseT} read in ${scopeName} (module ${here}); it belongs to ${owner}`, patch: `call ${owner}'s observer instead` });
       }
     }
     if (inProject) {
-      // F1, F2: building another module's private value by initializer.
+      // F1, F2: building another module's private value by initializer (incl. typedefs, file scope, implicit zero-init).
       if (n.kind === "InitListExpr") {
-        const t = foreignPrivate(n.type?.qualType, here);
-        if (t && !isPtr(n.type?.qualType)) err({ code: "CARAT-PRIV-002", module: mod, fn: fnName, message: `a ${t} is built by an initializer in ${fnName}; only ${ownerOf(t)} may construct it`, patch: `obtain it from ${ownerOf(t)}'s constructor or grant` });
+        const t = foreignPrivate(n.type, here, fileNow, true);
+        if (t && !isPtr(n.type?.qualType)) err({ code: "CARAT-PRIV-002", module: mod, fn: fnName, message: `a ${t.origin} is built by an initializer in ${scopeName}; only ${t.owner} may construct it`, patch: `obtain it from ${t.owner}'s constructor or grant` });
       }
-      // F4, F5: casts to or from a pointer to another module's private type.
+      if (n.kind === "ImplicitValueInitExpr") {
+        const t = foreignPrivate(n.type, here, fileNow, false);
+        if (t && !isPtr(n.type?.qualType)) err({ code: "CARAT-PRIV-002", module: mod, fn: fnName, message: `a ${t.origin} is zero-initialized implicitly in ${scopeName}; only ${t.owner} may construct it`, patch: `obtain it from ${t.owner}'s constructor or grant` });
+      }
+      if (n.kind === "VarDecl" && (!fnName || n.storageClass === "static")) {
+        const t = foreignPrivate(n.type, here, fileNow, false);
+        if (t && !isPtr(n.type?.qualType)) err({ code: "CARAT-PRIV-002", module: mod, fn: fnName ?? n.name, message: `static/file-scope variable '${n.name}' constructs ${t.origin} without its constructor; only ${t.owner} may construct it`, patch: `obtain it from ${t.owner}'s constructor or grant at run time` });
+      }
+      // F4, F5: casts to or from a pointer to another module's private type (transitively through typedefs and wrappers).
       if (/CastExpr$/.test(n.kind) && n.kind !== "ImplicitCastExpr") {
-        const to = n.type?.qualType, from = n.inner?.[0]?.type?.qualType;
-        const t = (isPtr(to) && foreignPrivate(to, here)) || (isPtr(from) && foreignPrivate(from, here));
-        if (t) err({ code: "CARAT-PRIV-003", module: mod, fn: fnName, message: `a cast in ${fnName} converts a pointer to ${t}, forging or laundering it`, patch: `no casts through ${ownerOf(t)}'s private types` });
+        const to = n.type, from = n.inner?.[0]?.type;
+        const t = (isPtr(to?.qualType) && foreignPrivate(to, here, fileNow)) || (isPtr(from?.qualType) && foreignPrivate(from, here, fileNow));
+        if (t) err({ code: "CARAT-PRIV-003", module: mod, fn: fnName, message: `a cast in ${scopeName} converts a pointer to ${t.origin}, forging or laundering it`, patch: `no casts through ${t.owner}'s private types` });
       }
       // F3: erasing such a pointer to void* (memset, memcpy, a job pointer).
-      if (n.kind === "ImplicitCastExpr" && /^(const )?void \*/.test(n.type?.qualType ?? "")) {
-        const from = n.inner?.[0]?.type?.qualType;
-        const t = isPtr(from) && foreignPrivate(from, here);
-        if (t) err({ code: "CARAT-PRIV-004", module: mod, fn: fnName, message: `a pointer to ${t} is erased to void* in ${fnName}`, patch: `pass it only to ${ownerOf(t)}'s functions` });
+      if (n.kind === "ImplicitCastExpr" && VOIDP.test((n.type?.qualType ?? "").trim())) {
+        const from = n.inner?.[0]?.type;
+        const t = isPtr(from?.qualType) && foreignPrivate(from, here, fileNow);
+        if (t) err({ code: "CARAT-PRIV-004", module: mod, fn: fnName, message: `a pointer to ${t.origin} is erased to void* in ${scopeName}`, patch: `pass it only to ${t.owner}'s functions` });
       }
-      if (n.kind === "ImplicitCastExpr" && /^(const )?void \*/.test(n.inner?.[0]?.type?.qualType ?? "")) {
-        const t = isPtr(n.type?.qualType) && foreignPrivate(n.type?.qualType, here);
-        if (t) err({ code: "CARAT-PRIV-004", module: mod, fn: fnName, message: `a void* becomes a pointer to ${t} in ${fnName} (C converts it silently)`, patch: `obtain a ${t} only from ${ownerOf(t)}` });
+      if (n.kind === "ImplicitCastExpr" && VOIDP.test((n.inner?.[0]?.type?.qualType ?? "").trim())) {
+        const t = isPtr(n.type?.qualType) && foreignPrivate(n.type, here, fileNow);
+        if (t) err({ code: "CARAT-PRIV-004", module: mod, fn: fnName, message: `a void* becomes a pointer to ${t.origin} in ${scopeName} (C converts it silently)`, patch: `obtain a ${t.origin} only from ${t.owner}` });
       }
     }
-    // The subset: inside a habit's function bodies, only node and cast kinds
-    // Carat models are allowed. Anything else is refused by default, so a new
-    // escape hatch is a feature request, not a silent hole (CC-29).
-    if (inProject && fnName && fnFile && !fnFile.startsWith("include/")) {
-      const fobj = p.resolve({ module: mod } as Fn, fnName);
+    // The subset: inside a habit's function bodies (and casts in file-scope initializers),
+    // only node and cast kinds Carat models are allowed.
+    if (inProject) {
+      const fobj = fnName ? p.resolve({ module: mod } as Fn, fnName) : undefined;
       if (!(fobj && boundary(fobj))) {
-        if (n.kind && !/Type$/.test(n.kind) && !ALLOW_KINDS.has(n.kind))
+        if (fnName && n.kind && !/Type$/.test(n.kind) && !ALLOW_KINDS.has(n.kind))
           err({ code: "CARAT-ALLOW-001", module: mod, fn: fnName, message: `${n.kind} in ${fnName} is outside the Carat subset`, patch: `rewrite it with allowed constructs, or move it into a CARAT_LIB function (a reviewed boundary)` });
         else if (n.castKind && !castAllowed(n)) {
           const from = n.inner?.[0]?.type?.qualType ?? "?", to = n.type?.qualType ?? "?";
-          err({ code: "CARAT-ALLOW-002", module: mod, fn: fnName, message: `${n.kind === "ImplicitCastExpr" ? "an implicit" : "a"} ${n.castKind} cast from '${from}' to '${to}' in ${fnName} is outside the Carat subset`, patch: n.castKind === "PointerToIntegral" || n.castKind === "IntegralToPointer" ? `keep pointers as pointers; carry an index or a size_t offset instead` : `memcpy into a value of the target type, or convert through the owning module's API` });
+          err({ code: "CARAT-ALLOW-002", module: mod, fn: fnName, message: `${n.kind === "ImplicitCastExpr" ? "an implicit" : "a"} ${n.castKind} cast from '${from}' to '${to}' in ${scopeName} is outside the Carat subset`, patch: n.castKind === "PointerToIntegral" || n.castKind === "IntegralToPointer" ? `keep pointers as pointers; carry an index or a size_t offset instead` : `memcpy into a value of the target type, or convert through the owning module's API` });
         }
       }
     }
-    // F6: a union with a member of another module's private type.
+    // F6: a union with a member of another module's private type (body or file scope, transitively).
     if (n.kind === "RecordDecl" && n.tagUsed === "union" && inProject)
       for (const f of n.inner ?? []) {
-        const t = f.kind === "FieldDecl" && foreignPrivate(f.type?.qualType, here);
-        if (t) err({ code: "CARAT-PRIV-005", module: mod, fn: fnName, message: `a union in ${fnName} overlays ${t}, which reads its private fields as another type`, patch: `no unions over ${ownerOf(t)}'s private types` });
+        const t = f.kind === "FieldDecl" && foreignPrivate(f.type, here, fileNow);
+        if (t) err({ code: "CARAT-PRIV-005", module: mod, fn: fnName, message: `a union in ${scopeName} overlays ${t.origin}, which reads its private fields as another type`, patch: `no unions over ${t.owner}'s private types` });
       }
-    const fileNow = fnFile ?? lastFile;
-    if (projectFile(fileNow)) cpoire(n, fnName, here || moduleName(fileNow), fileNow);
+    if (projectFile(fileNow)) cpoire(n, fnName, here, fileNow);
     const isLoop = /^(ForStmt|WhileStmt|DoStmt)$/.test(n.kind);
     if (isLoop) loops++;
     for (const c of n.inner ?? []) walk(c, fnName, fnFile);
@@ -625,16 +749,30 @@ function compileStrict(file: string) {
 function headerItems(header: string): Map<string, string> {
   // clang's text AST dump keeps annotate strings (the JSON dump drops them), so
   // ceilings and floors are part of each item's hash. Addresses, source
-  // locations, and use markers are stripped: layout and comments never count.
+  // locations, tree-drawing glyphs, and use markers are stripped in header
+  // positions only: layout and comments never count, while variable names like
+  // `used`/`referenced` and datum macros do.
   const dump = run(["clang", STD, ...INC, "-x", "c", "-fsyntax-only", "-Xclang", "-ast-dump", "-fno-color-diagnostics", header]).out;
   const pathRe = /([\w./-]+\.[ch]):\d+:\d+/g;
   let cur = header;
   const items = new Map<string, string[]>();
-  let key: string | undefined;
   let anon = 0;
-  const canon = (l: string) =>
-    l.replace(/0x[0-9a-f]+/g, "").replace(/<[^>]*>/g, "").replace(pathRe, "").replace(/\b(line|col):\d+(:\d+)?/g, "")
-      .replace(/\b(used|referenced)\b/g, "").replace(/\s+/g, " ").trim();
+  const stripOutsideQuotes = (s: string, fn: (seg: string) => string) =>
+    s.replace(/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|([^"']+)/g, (m, q, plain) => (q ? m : fn(plain)));
+  const canon = (l: string) => {
+    const pm = l.match(/^([|` ]*)-/);
+    const depth = pm ? pm[1]!.length : 0;
+    let s = pm ? l.slice(pm[0].length) : l;
+    // Strip leading AST node header: NodeKind 0xADDR <range> loc... [implicit] [referenced] [used]
+    s = s.replace(
+      /^(\w+)\s+0x[0-9a-f]+(?:\s+<[^>]*>)*(?:\s+(?:[\w./-]+\.[ch]:\d+:\d+|(?:line|col):\d+(?::\d+)?|<invalid sloc>))*(?:\s+(?:implicit|referenced|used)(?=\s+(?:(?:referenced|used)\s+)*\w+\s+'|\s*$|\s+'))*/,
+      "$1",
+    );
+    s = stripOutsideQuotes(s, (seg) =>
+      seg.replace(/\b0x[0-9a-f]+\b/g, "").replace(pathRe, "").replace(/\b(?:line|col):\d+(?::\d+)?/g, ""),
+    );
+    return `${depth}:${s.replace(/\s+/g, " ").trim()}`;
+  };
   // Group top-level declarations with their children, then keep those that
   // begin in the header, or (macro-made static asserts) mention it.
   type Block = { head: string; file: string; lines: string[] };
@@ -644,7 +782,7 @@ function headerItems(header: string): Map<string, string> {
       const begin = line.match(/<([^,>]+)/)?.[1] ?? "";
       const bp = begin.match(/^([\w./-]+\.[ch]):/);
       blocks.push({ head: line, file: bp ? bp[1]! : cur, lines: [] });
-    } else if (blocks.length) blocks[blocks.length - 1]!.lines.push(line);
+    } else if (blocks.length && line.trim()) blocks[blocks.length - 1]!.lines.push(line);
     for (const m of line.matchAll(pathRe)) cur = m[1]!;
   }
   for (const b of blocks) {
@@ -652,10 +790,32 @@ function headerItems(header: string): Map<string, string> {
     if (!mine || /\bimplicit\b/.test(b.head)) continue;
     const kind = b.head.match(/^[|`]-(\w+)/)![1]!;
     const floor = b.lines.join(" ").match(/"(carat:floor:[^"]*)"/)?.[1];
-    const name = floor ?? b.head.match(/(?:col:\d+|:\d+:\d+)\s+(?:used\s+|referenced\s+)?(\w+)\s'/)?.[1]
-      ?? b.head.match(/\bstruct\s+(\w+)\s+definition/)?.[1] ?? `#${anon++}`;
-    key = `${kind}:${kind === "StaticAssertDecl" ? "evidence_floor" : name}`;
+    let key: string;
+    if (kind === "StaticAssertDecl") {
+      key = floor ? (items.has("StaticAssertDecl:evidence_floor") ? `StaticAssertDecl:evidence_floor#${anon++}` : "StaticAssertDecl:evidence_floor")
+        : `StaticAssertDecl:#${anon++}`;
+    } else {
+      const name = b.head.match(/(?:col:\d+|:\d+:\d+)\s+(?:(?:used|referenced)\s+)*(\w+)\s'/)?.[1]
+        ?? b.head.match(/\bstruct\s+(\w+)\s+definition/)?.[1] ?? `#${anon++}`;
+      key = `${kind}:${name}`;
+    }
     items.set(key, [canon(b.head), ...b.lines.map(canon)]);
+  }
+  // Hash datum macros too (the preprocessor hides them from the AST).
+  const raw = readFileSync(header, "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
+    .replace(/\/\/[^\n]*/g, "")
+    .replace(/\\\n/g, " ");
+  const lines = raw.split("\n").map((l) => l.trim());
+  const directives = lines.filter((l) => l.startsWith("#"));
+  const guard = directives[0]?.match(/^#\s*ifndef\s+(\w+)/)?.[1];
+  for (const d of directives) {
+    const dm = d.match(/^#\s*define\s+(\w+)(?:\(([^)]*)\))?(?:\s+(.*))?$/);
+    if (!dm) continue;
+    const [, mName, mParams, mBody] = [dm[0], dm[1]!, dm[2], (dm[3] ?? "").trim()];
+    if (guard && mName === guard && mParams === undefined && !mBody) continue;
+    const sig = mParams !== undefined ? `${mName}(${mParams.replace(/\s+/g, "")})` : mName;
+    items.set(`Macro:${mName}`, [`#define ${sig} ${mBody.replace(/\s+/g, " ").trim()}`]);
   }
   const out = new Map<string, string>();
   for (const [k, v] of items) out.set(k, createHash("sha256").update(v.join("\n")).digest("hex").slice(0, 16));
@@ -833,7 +993,7 @@ function cbmc(hf: string, m: Module, unwind = 300) {
   const t0 = performance.now();
   const r = run(["cbmc", hf, m.file, ...INC, "--function", "carat_harness", "--bounds-check", "--pointer-check",
     "--signed-overflow-check", "--unsigned-overflow-check", "--undefined-shift-check", "--div-by-zero-check",
-    "--conversion-check", "--unwind", String(unwind), "--unwinding-assertions", "--no-standard-checks", "--object-bits", "16", "--c23"], { allowFail: true, timeout: PROVE_TIMEOUT });
+    "--conversion-check", "--unwind", String(unwind), "--unwinding-assertions", "--no-standard-checks", "--object-bits", "16", "--sat-solver", "cadical", "--c23"], { allowFail: true, timeout: PROVE_TIMEOUT });
   const timedOut = r.killed || performance.now() - t0 >= PROVE_TIMEOUT - 500;
   const allFailed = [...r.out.matchAll(/\[(.*?)\] (.*?): FAILURE/g)].map((x) => `${x[1]}: ${x[2]}`);
   const reached = allFailed.some((x) => x.includes("carat_reach"));
@@ -919,16 +1079,18 @@ const STRUCTS = new Map<string, Field[]>();
 for (const d of ["include", "examples"])
   for (const f of readdirSync(d).filter((x) => x.endsWith(".h"))) {
     const t = readFileSync(join(d, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-    for (const m of t.matchAll(/typedef struct(?:\s+\w+)?\s*\{([^{}]*)\}\s*(\w+)\s*;/g)) {
+    const addStruct = (name: string, body: string) => {
       const fields: Field[] = [];
-      for (const decl of m[1]!.split(";").map((s) => s.trim()).filter(Boolean)) {
+      for (const decl of body.split(";").map((s) => s.trim()).filter(Boolean)) {
         const a = decl.match(/^(.*?)(\w+)\s*\[(\w+)\]$/);
         if (a) { fields.push({ type: a[1]!.trim(), name: a[2]!, arr: a[3] }); continue; }
         const s = decl.match(/^(.*?)(\w+)$/);
         if (s) fields.push({ type: s[1]!.trim(), name: s[2]! });
       }
-      STRUCTS.set(m[2]!, fields);
-    }
+      STRUCTS.set(name, fields);
+    };
+    for (const m of t.matchAll(/typedef struct(?:\s+\w+)?\s*\{([^{}]*)\}\s*(\w+)\s*;/g)) addStruct(m[2]!, m[1]!);
+    for (const m of t.matchAll(/(?<!typedef\s)struct\s+(\w+)\s*\{([^{}]*)\}\s*;/g)) if (!STRUCTS.has(m[1]!)) addStruct(m[1]!, m[2]!);
   }
 function retType(header: string, fname: string): string {
   const t = readFileSync(header, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
@@ -959,13 +1121,13 @@ function fnAtLine(file: string, line: number): string | undefined {
 // short pass is a real execution: paths past the bound are cut, not continued.
 function cbmcFiles(files: string[], opts: { checks: boolean; defs?: string[] }) {
   const short = cbmcOnce(files, opts, SPEC_BOUND + 4);
-  const onlyUnwind = short.failed.length > 0 && short.failed.every((x) => /unwind/.test(x));
-  return onlyUnwind || short.timedOut ? cbmcOnce(files, opts, 300) : short;
+  const onlyUnwind = !short.timedOut && short.failed.length > 0 && short.failed.every((x) => /unwind/.test(x));
+  return onlyUnwind ? cbmcOnce(files, opts, 300) : short;
 }
 function cbmcOnce(files: string[], opts: { checks: boolean; defs?: string[] }, unwind: number) {
   const checks = opts.checks ? ["--bounds-check", "--pointer-check", "--signed-overflow-check", "--unsigned-overflow-check", "--undefined-shift-check", "--div-by-zero-check", "--conversion-check"] : [];
   const t0 = performance.now();
-  const r = run(["cbmc", ...files, ...INC, ...(opts.defs ?? []), "--function", "carat_harness", ...checks, "--unwind", String(unwind), "--unwinding-assertions", "--no-standard-checks", "--object-bits", "16", "--c23"], { allowFail: true, timeout: SPEC_TIMEOUT });
+  const r = run(["cbmc", ...files, ...INC, ...(opts.defs ?? []), "--function", "carat_harness", ...checks, "--unwind", String(unwind), "--unwinding-assertions", "--no-standard-checks", "--object-bits", "16", "--sat-solver", "cadical", "--c23"], { allowFail: true, timeout: SPEC_TIMEOUT });
   const timedOut = r.killed || performance.now() - t0 >= SPEC_TIMEOUT - 500;
   const allFailed = [...r.out.matchAll(/\[(.*?)\] (.*?): FAILURE/g)].map((x) => `${x[1]}: ${x[2]}`);
   const noBody = [...new Set([...(r.out + r.err).matchAll(/no body for (?:function|callee) '?(\w+)'?/g)].map((x) => x[1]!))];
@@ -979,7 +1141,7 @@ type World = { declA: string[]; declB: string[]; useA: string[]; useB: string[];
 // them to the symbolic limit; the length handed to the function stays
 // nondeterministic up to the bound.
 const SPEC_PRELUDE = `static int carat_spec_bytes_eq(const uint8_t *a, const uint8_t *b, size_t n) {
-  for (size_t i = 0; i < 64; i++) { if (i >= n) return 1; if (a[i] != b[i]) return 0; }
+  for (size_t i = 0; i < n; i++) { if (a[i] != b[i]) return 0; }
   return 1;
 }`;
 const PTR_EQ = (a: string, b: string) => `(((${a}) == 0) == ((${b}) == 0) && __CPROVER_POINTER_OFFSET(${a}) == __CPROVER_POINTER_OFFSET(${b}))`;
@@ -995,7 +1157,8 @@ function obsEq(type: string, a: string, b: string, depth = 0): string {
     return fs.length ? fs.map((f) => (f.arr ? `memcmp(${a}.${f.name}, ${b}.${f.name}, sizeof ${a}.${f.name}) == 0` : obsEq(f.type, `${a}.${f.name}`, `${b}.${f.name}`, depth + 1))).join(" && ") : "1";
   return `${a} == ${b}`;
 }
-function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: string) => string[]): World {
+type ObsResult = { declA: string[]; declB: string[]; checks: string[]; unmodelled?: string };
+function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: string) => ObsResult): World {
   const w: World = { declA: [], declB: [], useA: [], useB: [], post: [] };
   for (let i = 0; i < ps.length; i++) {
     const t = ps[i]!, nx = ps[i + 1];
@@ -1023,9 +1186,9 @@ function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: s
     const arr = base.match(/^(.*)\[(\w+)\]$/);
     if (arr) {
       w.declA.push(`${arr[1]!.trim()} ${v}[${arr[2]}];`);
-      w.declB.push(`${arr[1]!.trim()} ${v}_b[${arr[2]}]; memcpy(${v}_b, ${v}, sizeof ${v});`);
+      w.declB.push(`${arr[1]!.trim()} ${v}_b[${arr[2]}]; __CPROVER_array_copy(${v}_b, ${v});`);
       w.useA.push(v); w.useB.push(`${v}_b`);
-      if (mutable) w.post.push(`memcmp(${v}, ${v}_b, sizeof ${v}) == 0`);
+      if (mutable) w.post.push(`__CPROVER_array_equal(${v}, ${v}_b)`);
       continue;
     }
     if (SLICES.has(base) && base !== "carat_untrusted_bytes") {
@@ -1043,7 +1206,7 @@ function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: s
     const T = isPtr ? base.slice(0, -1).trim() : base;
     if (owns(ctx.mod, T)) {
       if (ctx.gen) {
-        const g = twoWorlds(ctx.gen.params.slice(1), { ...ctx, gen: undefined }, () => []);
+        const g = twoWorlds(ctx.gen.params.slice(1), { ...ctx, gen: undefined }, () => ({ declA: [], declB: [], checks: [] }));
         if (g.unmodelled) { w.unmodelled = g.unmodelled; return w; }
         w.declA.push(`${g.declA.join(" ")} ${T} ${v}; ${ctx.gen.name}(&${v}${g.useA.map((u) => `, ${u}`).join("")});`);
         w.declB.push(`${g.declB.join(" ")} ${T} ${v}_b; ${ctx.gen.name}(&${v}_b${g.useB.map((u) => `, ${u}`).join("")});`);
@@ -1056,7 +1219,12 @@ function twoWorlds(ps: Param[], ctx: Ctx, observers: (T: string, a: string, b: s
         w.declB.push(`${T} ${v}_b = ${v};`);
       }
       w.useA.push(isPtr ? `&${v}` : v); w.useB.push(isPtr ? `&${v}_b` : `${v}_b`);
-      if (isPtr && mutable) { const o = observers(T, v, `${v}_b`); w.post.push(...(o.length ? o : [obsEq(T, v, `${v}_b`)])); }
+      if (isPtr && mutable) {
+        const obs = observers(T, v, `${v}_b`);
+        if (obs.unmodelled) { w.unmodelled = obs.unmodelled; return w; }
+        w.declA.push(...obs.declA); w.declB.push(...obs.declB);
+        w.post.push(...(obs.checks.length ? obs.checks : [obsEq(T, v, `${v}_b`)]));
+      }
       continue;
     }
     const valid = T === "carat_instant" ? ` __CPROVER_assume(carat_instant_valid(${v}));` : "";
@@ -1124,12 +1292,24 @@ function specCheck(p: Program, mutant: { module: string; file: string; line: num
   writeFileSync(`${dir}/${tag}__orig.c`, `${ren("orig")}\n#include "${abs(m.file)}"\n`);
   writeFileSync(`${dir}/${tag}__mut.c`, `${ren("mut")}\n#include "${abs(mutant.file)}"\n`);
   // Observers of a state type: public functions marked CARAT_OBSERVER whose
-  // only parameter is a const pointer to it.
-  const observers = (T: string, a: string, b: string) => pubAll.filter((f) => has(f, "carat:observer")).flatMap((f) => {
-    const ps = fnParams(hdr, f.name);
-    if (ps.length !== 1 || !/\bconst\b/.test(ps[0]!.type) || ps[0]!.type.replace(/\bconst\b|\*/g, "").trim() !== T) return [];
-    return [obsEq(retType(hdr, f.name), `orig_${f.name}(&${a})`, `mut_${f.name}(&${b})`)];
-  });
+  // first parameter is a const pointer to it (including multi-argument observers).
+  const observers = (T: string, a: string, b: string): ObsResult => {
+    const out: ObsResult = { declA: [], declB: [], checks: [] };
+    for (const f of pubAll.filter((x) => has(x, "carat:observer"))) {
+      const ps = fnParams(hdr, f.name);
+      if (!ps.length || !/\bconst\b/.test(ps[0]!.type) || ps[0]!.type.replace(/\bconst\b|\*/g, "").trim() !== T) continue;
+      if (ps.length === 1) {
+        out.checks.push(obsEq(retType(hdr, f.name), `orig_${f.name}(&${a})`, `mut_${f.name}(&${b})`));
+        continue;
+      }
+      const ex = twoWorlds(ps.slice(1), { ...ctx, gen: undefined }, () => ({ declA: [], declB: [], checks: [] }));
+      if (ex.unmodelled) return { declA: [], declB: [], checks: [], unmodelled: `observer ${f.name}: ${ex.unmodelled}` };
+      out.declA.push(...ex.declA); out.declB.push(...ex.declB);
+      const argsA = [`&${a}`, ...ex.useA].join(", "), argsB = [`&${b}`, ...ex.useB].join(", ");
+      out.checks.push(obsEq(retType(hdr, f.name), `orig_${f.name}(${argsA})`, `mut_${f.name}(${argsB})`), ...ex.post);
+    }
+    return out;
+  };
   pub.sort((a, b) => Number(b.name === hit) - Number(a.name === hit));
   let unknown: string | undefined;
   for (const f of pub) {
@@ -1222,7 +1402,7 @@ if (cmd === "check") {
   for (const mu of batch) console.log(JSON.stringify(specCheck(p, mu)));
 } else if (cmd === "datum") {
   const [sub, ...hs] = args;
-  const headers = hs.length ? hs : ["examples/ratelimit.h", "examples/port.h", "examples/histo.h", "examples/gate.h"];
+  const headers = hs.length ? hs : readdirSync("examples").filter((f) => f.endsWith(".h")).sort().map((f) => join("examples", f));
   if (sub === "items") {
     for (const h of headers) for (const [k, v] of headerItems(h)) console.log(`${v}  ${h}  ${k}`);
   } else if (sub === "hash") {

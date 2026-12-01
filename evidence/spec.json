@@ -1,6 +1,6 @@
 {
  "examples/ratelimit.c": {
-  "key": "33a0a9890a513539",
+  "key": "1a128287c2fc9672",
   "verdicts": [
    {
     "file": "examples/ratelimit.c",
@@ -10,11 +10,25 @@
     "from": ">",
     "to": ">=",
     "module": "ratelimit",
-    "k": 6,
-    "verdict": "unknown",
-    "why": "ratelimit_take: timed out after 60s",
+    "k": 3,
+    "verdict": "equivalent",
     "mutated": "ratelimit_take",
-    "seconds": 121.95
+    "seconds": 13.15
+   },
+   {
+    "file": "examples/ratelimit.c",
+    "line": 20,
+    "col": 11,
+    "mutator": "CONDITIONALS_NEGATION",
+    "from": ">",
+    "to": "<=",
+    "module": "ratelimit",
+    "k": 0,
+    "verdict": "caught",
+    "by": "law_refills_after_idle",
+    "witness": "carat_harness.assertion.1: line 7 law_refills_after_idle",
+    "mutated": "ratelimit_take",
+    "seconds": 1.34
    },
    {
     "file": "examples/ratelimit.c",
@@ -24,12 +38,55 @@
     "from": ">",
     "to": "<=",
     "module": "ratelimit",
-    "k": 1,
+    "k": 7,
     "verdict": "caught",
     "by": "law_take_spends_one",
     "witness": "ratelimit_take.overflow.1: line 21 arithmetic overflow on unsigned to unsigned type conversion in (uint32_t)secs",
     "mutated": "ratelimit_take",
-    "seconds": 0.58
+    "seconds": 0.73
+   },
+   {
+    "file": "examples/ratelimit.c",
+    "line": 26,
+    "col": 17,
+    "mutator": "CONDITIONALS_NEGATION",
+    "from": "==",
+    "to": "!=",
+    "module": "ratelimit",
+    "k": 6,
+    "verdict": "caught",
+    "by": "law_take_spends_one",
+    "witness": "ratelimit_take.overflow.2: line 27 arithmetic overflow on unsigned - in b->_tokens - (unsigned int)1",
+    "mutated": "ratelimit_take",
+    "seconds": 0.71
+   },
+   {
+    "file": "examples/ratelimit.c",
+    "line": 20,
+    "col": 11,
+    "mutator": "CONDITIONALS_BOUNDARY",
+    "from": ">",
+    "to": ">=",
+    "module": "ratelimit",
+    "k": 4,
+    "verdict": "equivalent",
+    "mutated": "ratelimit_take",
+    "seconds": 13.67
+   },
+   {
+    "file": "examples/ratelimit.c",
+    "line": 11,
+    "col": 15,
+    "mutator": "CONDITIONALS_NEGATION",
+    "from": "==",
+    "to": "!=",
+    "module": "ratelimit",
+    "k": 1,
+    "verdict": "caught",
+    "by": "law_new_is_full",
+    "witness": "carat_harness.assertion.1: line 8 law_new_is_full",
+    "mutated": "ratelimit_new",
+    "seconds": 0.12
    },
    {
     "file": "examples/ratelimit.c",
@@ -44,71 +101,12 @@
     "by": "law_new_is_full",
     "witness": "carat_harness.assertion.1: line 8 law_new_is_full",
     "mutated": "ratelimit_new",
-    "seconds": 0.14
-   },
-   {
-    "file": "examples/ratelimit.c",
-    "line": 11,
-    "col": 15,
-    "mutator": "CONDITIONALS_NEGATION",
-    "from": "==",
-    "to": "!=",
-    "module": "ratelimit",
-    "k": 0,
-    "verdict": "caught",
-    "by": "law_new_is_full",
-    "witness": "carat_harness.assertion.1: line 8 law_new_is_full",
-    "mutated": "ratelimit_new",
     "seconds": 0.15
-   },
-   {
-    "file": "examples/ratelimit.c",
-    "line": 20,
-    "col": 11,
-    "mutator": "CONDITIONALS_NEGATION",
-    "from": ">",
-    "to": "<=",
-    "module": "ratelimit",
-    "k": 3,
-    "verdict": "caught",
-    "by": "law_refills_after_idle",
-    "witness": "carat_harness.assertion.1: line 7 law_refills_after_idle",
-    "mutated": "ratelimit_take",
-    "seconds": 0.78
-   },
-   {
-    "file": "examples/ratelimit.c",
-    "line": 20,
-    "col": 11,
-    "mutator": "CONDITIONALS_BOUNDARY",
-    "from": ">",
-    "to": ">=",
-    "module": "ratelimit",
-    "k": 7,
-    "verdict": "unknown",
-    "why": "ratelimit_take: timed out after 60s",
-    "mutated": "ratelimit_take",
-    "seconds": 122.37
-   },
-   {
-    "file": "examples/ratelimit.c",
-    "line": 26,
-    "col": 17,
-    "mutator": "CONDITIONALS_NEGATION",
-    "from": "==",
-    "to": "!=",
-    "module": "ratelimit",
-    "k": 4,
-    "verdict": "caught",
-    "by": "law_take_spends_one",
-    "witness": "ratelimit_take.overflow.2: line 27 arithmetic overflow on unsigned - in b->_tokens - (unsigned int)1",
-    "mutated": "ratelimit_take",
-    "seconds": 0.47
    }
   ]
  },
  "examples/port.c": {
-  "key": "4de0b48211a080c5",
+  "key": "b03063c272d43b6a",
   "verdicts": [
    {
     "file": "examples/port.c",
@@ -123,7 +121,37 @@
     "by": "law_port_roundtrip",
     "witness": "carat_harness.assertion.1: line 6 law_port_roundtrip",
     "mutated": "port_parse",
-    "seconds": 0.16
+    "seconds": 0.15
+   },
+   {
+    "file": "examples/port.c",
+    "line": 12,
+    "col": 10,
+    "mutator": "ARITHMETIC_BASE",
+    "from": "*",
+    "to": "/",
+    "module": "port",
+    "k": 14,
+    "verdict": "caught",
+    "by": "law_port_roundtrip",
+    "witness": "carat_harness.assertion.1: line 6 law_port_roundtrip",
+    "mutated": "port_parse",
+    "seconds": 0.18
+   },
+   {
+    "file": "examples/port.c",
+    "line": 9,
+    "col": 23,
+    "mutator": "CONDITIONALS_NEGATION",
+    "from": "<",
+    "to": ">=",
+    "module": "port",
+    "k": 9,
+    "verdict": "caught",
+    "by": "law_port_roundtrip",
+    "witness": "carat_harness.assertion.1: line 6 law_port_roundtrip",
+    "mutated": "port_parse",
+    "seconds": 0.15
    },
    {
     "file": "examples/port.c",
@@ -133,42 +161,12 @@
     "from": ">",
     "to": ">=",
     "module": "port",
-    "k": 9,
-    "verdict": "caught",
-    "by": "law_port_roundtrip",
-    "witness": "carat_harness.assertion.1: line 6 law_port_roundtrip",
-    "mutated": "port_parse",
-    "seconds": 0.2
-   },
-   {
-    "file": "examples/port.c",
-    "line": 6,
-    "col": 15,
-    "mutator": "CONDITIONALS_NEGATION",
-    "from": ">",
-    "to": "<=",
-    "module": "port",
-    "k": 8,
-    "verdict": "caught",
-    "by": "law_port_roundtrip",
-    "witness": "carat_harness.assertion.1: line 6 law_port_roundtrip",
-    "mutated": "port_parse",
-    "seconds": 0.21
-   },
-   {
-    "file": "examples/port.c",
-    "line": 7,
-    "col": 20,
-    "mutator": "CONDITIONALS_NEGATION",
-    "from": "==",
-    "to": "!=",
-    "module": "port",
     "k": 10,
     "verdict": "caught",
     "by": "law_port_roundtrip",
     "witness": "carat_harness.assertion.1: line 6 law_port_roundtrip",
     "mutated": "port_parse",
-    "seconds": 0.23
+    "seconds": 0.21
    },
    {
     "file": "examples/port.c",
@@ -178,12 +176,27 @@
     "from": "++",
     "to": "--",
     "module": "port",
-    "k": 11,
+    "k": 12,
     "verdict": "caught",
     "by": "law_port_roundtrip",
     "witness": "port_parse.overflow.6: line 9 arithmetic overflow on unsigned - in i - 1ul",
     "mutated": "port_parse",
-    "seconds": 0.2
+    "seconds": 0.16
+   },
+   {
+    "file": "examples/port.c",
+    "line": 6,
+    "col": 15,
+    "mutator": "CONDITIONALS_NEGATION",
+    "from": ">",
+    "to": "<=",
+    "module": "port",
+    "k": 11,
+    "verdict": "caught",
+    "by": "law_port_roundtrip",
+    "witness": "carat_harness.assertion.1: line 6 law_port_roundtrip",
+    "mutated": "port_parse",
+    "seconds": 0.17
    },
    {
     "file": "examples/port.c",
@@ -198,37 +211,22 @@
     "by": "port_parse",
     "witness": "port_parse.overflow.2: line 12 arithmetic overflow on unsigned * in v * (unsigned int)10",
     "mutated": "port_parse",
-    "seconds": 1.63
+    "seconds": 0.96
    },
    {
     "file": "examples/port.c",
-    "line": 12,
-    "col": 10,
-    "mutator": "ARITHMETIC_BASE",
-    "from": "*",
-    "to": "/",
-    "module": "port",
-    "k": 12,
-    "verdict": "caught",
-    "by": "law_port_roundtrip",
-    "witness": "carat_harness.assertion.1: line 6 law_port_roundtrip",
-    "mutated": "port_parse",
-    "seconds": 0.29
-   },
-   {
-    "file": "examples/port.c",
-    "line": 9,
-    "col": 23,
+    "line": 7,
+    "col": 20,
     "mutator": "CONDITIONALS_NEGATION",
-    "from": "<",
-    "to": ">=",
+    "from": "==",
+    "to": "!=",
     "module": "port",
-    "k": 14,
+    "k": 8,
     "verdict": "caught",
     "by": "law_port_roundtrip",
     "witness": "carat_harness.assertion.1: line 6 law_port_roundtrip",
     "mutated": "port_parse",
-    "seconds": 0.33
+    "seconds": 0.17
    },
    {
     "file": "examples/port.c",
@@ -238,12 +236,42 @@
     "from": "<",
     "to": "<=",
     "module": "port",
-    "k": 15,
+    "k": 22,
     "verdict": "caught",
     "by": "law_port_roundtrip",
     "witness": "port_parse.pointer_dereference.11: line 10 dereference failure: pointer outside object bounds in raw._bytes[(signed long int)i]",
     "mutated": "port_parse",
-    "seconds": 0.26
+    "seconds": 0.18
+   },
+   {
+    "file": "examples/port.c",
+    "line": 14,
+    "col": 8,
+    "mutator": "CONDITIONALS_NEGATION",
+    "from": ">",
+    "to": "<=",
+    "module": "port",
+    "k": 16,
+    "verdict": "caught",
+    "by": "law_port_roundtrip",
+    "witness": "carat_harness.assertion.1: line 6 law_port_roundtrip",
+    "mutated": "port_parse",
+    "seconds": 0.17
+   },
+   {
+    "file": "examples/port.c",
+    "line": 14,
+    "col": 8,
+    "mutator": "CONDITIONALS_BOUNDARY",
+    "from": ">",
+    "to": ">=",
+    "module": "port",
+    "k": 15,
+    "verdict": "caught",
+    "by": "law_port_roundtrip",
+    "witness": "carat_harness.assertion.1: line 6 law_port_roundtrip",
+    "mutated": "port_parse",
+    "seconds": 0.69
    },
    {
     "file": "examples/port.c",
@@ -253,48 +281,44 @@
     "from": "+",
     "to": "-",
     "module": "port",
-    "k": 16,
+    "k": 17,
     "verdict": "caught",
     "by": "law_port_roundtrip",
     "witness": "port_parse.overflow.2: line 12 arithmetic overflow on unsigned * in v * (unsigned int)10",
     "mutated": "port_parse",
-    "seconds": 0.26
-   },
-   {
-    "file": "examples/port.c",
-    "line": 14,
-    "col": 8,
-    "mutator": "CONDITIONALS_NEGATION",
-    "from": ">",
-    "to": "<=",
-    "module": "port",
-    "k": 17,
-    "verdict": "caught",
-    "by": "law_port_roundtrip",
-    "witness": "carat_harness.assertion.1: line 6 law_port_roundtrip",
-    "mutated": "port_parse",
-    "seconds": 0.26
-   },
-   {
-    "file": "examples/port.c",
-    "line": 14,
-    "col": 8,
-    "mutator": "CONDITIONALS_BOUNDARY",
-    "from": ">",
-    "to": ">=",
-    "module": "port",
-    "k": 18,
-    "verdict": "caught",
-    "by": "law_port_roundtrip",
-    "witness": "carat_harness.assertion.1: line 6 law_port_roundtrip",
-    "mutated": "port_parse",
-    "seconds": 1.35
+    "seconds": 0.17
    }
   ]
  },
  "examples/str8.c": {
-  "key": "bb789ed3963a5cc9",
+  "key": "b77a286a372eeb7b",
   "verdicts": [
+   {
+    "file": "examples/str8.c",
+    "line": 8,
+    "col": 10,
+    "mutator": "CONDITIONALS_BOUNDARY",
+    "from": ">",
+    "to": ">=",
+    "module": "str8",
+    "k": 20,
+    "verdict": "equivalent",
+    "mutated": "str8_slice",
+    "seconds": 1.75
+   },
+   {
+    "file": "examples/str8.c",
+    "line": 7,
+    "col": 12,
+    "mutator": "CONDITIONALS_BOUNDARY",
+    "from": ">",
+    "to": ">=",
+    "module": "str8",
+    "k": 18,
+    "verdict": "equivalent",
+    "mutated": "str8_slice",
+    "seconds": 1.72
+   },
    {
     "file": "examples/str8.c",
     "line": 7,
@@ -303,38 +327,12 @@
     "from": ">",
     "to": "<=",
     "module": "str8",
-    "k": 20,
+    "k": 19,
     "verdict": "caught",
     "by": "law_str8_slice_inside",
     "witness": "str8_slice.overflow.1: line 10 arithmetic overflow on unsigned to signed type conversion in (signed long int)start",
     "mutated": "str8_slice",
-    "seconds": 0.24
-   },
-   {
-    "file": "examples/str8.c",
-    "line": 8,
-    "col": 10,
-    "mutator": "CONDITIONALS_BOUNDARY",
-    "from": ">",
-    "to": ">=",
-    "module": "str8",
-    "k": 21,
-    "verdict": "equivalent",
-    "mutated": "str8_slice",
-    "seconds": 1.93
-   },
-   {
-    "file": "examples/str8.c",
-    "line": 7,
-    "col": 12,
-    "mutator": "CONDITIONALS_BOUNDARY",
-    "from": ">",
-    "to": ">=",
-    "module": "str8",
-    "k": 19,
-    "verdict": "equivalent",
-    "mutated": "str8_slice",
-    "seconds": 1.98
+    "seconds": 0.22
    },
    {
     "file": "examples/str8.c",
@@ -344,12 +342,12 @@
     "from": ">",
     "to": "<=",
     "module": "str8",
-    "k": 22,
+    "k": 21,
     "verdict": "caught",
     "by": "law_str8_slice_inside",
     "witness": "carat_harness.assertion.1: line 8 law_str8_slice_inside",
     "mutated": "str8_slice",
-    "seconds": 0.27
+    "seconds": 0.16
    },
    {
     "file": "examples/str8.c",
@@ -359,10 +357,10 @@
     "from": "<",
     "to": "<=",
     "module": "str8",
-    "k": 23,
+    "k": 25,
     "verdict": "equivalent",
     "mutated": "str8_slice",
-    "seconds": 2.13
+    "seconds": 1.59
    },
    {
     "file": "examples/str8.c",
@@ -377,37 +375,7 @@
     "by": "law_str8_slice_inside",
     "witness": "str8_slice.overflow.2: line 10 arithmetic overflow on unsigned - in end - start",
     "mutated": "str8_slice",
-    "seconds": 0.23
-   },
-   {
-    "file": "examples/str8.c",
-    "line": 10,
-    "col": 39,
-    "mutator": "ARITHMETIC_BASE",
-    "from": "+",
-    "to": "-",
-    "module": "str8",
-    "k": 26,
-    "verdict": "caught",
-    "by": "law_str8_slice_inside",
-    "witness": "carat_harness.assertion.1: line 8 law_str8_slice_inside",
-    "mutated": "str8_slice",
-    "seconds": 0.22
-   },
-   {
-    "file": "examples/str8.c",
-    "line": 14,
-    "col": 15,
-    "mutator": "CONDITIONALS_NEGATION",
-    "from": "==",
-    "to": "!=",
-    "module": "str8",
-    "k": 29,
-    "verdict": "caught",
-    "by": "law_str8_eq_is_bytewise",
-    "witness": "memcmp.precondition.2: line 21 memcpy region 2 readable",
-    "mutated": "str8_eq",
-    "seconds": 0.52
+    "seconds": 0.16
    },
    {
     "file": "examples/str8.c",
@@ -417,27 +385,27 @@
     "from": "==",
     "to": "!=",
     "module": "str8",
-    "k": 28,
+    "k": 29,
     "verdict": "caught",
     "by": "law_str8_eq_is_bytewise",
     "witness": "carat_harness.assertion.1: line 7 law_str8_eq_is_bytewise",
     "mutated": "str8_eq",
-    "seconds": 0.48
+    "seconds": 0.37
    },
    {
     "file": "examples/str8.c",
     "line": 10,
-    "col": 68,
+    "col": 39,
     "mutator": "ARITHMETIC_BASE",
-    "from": "-",
-    "to": "+",
+    "from": "+",
+    "to": "-",
     "module": "str8",
-    "k": 25,
+    "k": 23,
     "verdict": "caught",
     "by": "law_str8_slice_inside",
     "witness": "carat_harness.assertion.1: line 8 law_str8_slice_inside",
     "mutated": "str8_slice",
-    "seconds": 0.21
+    "seconds": 0.16
    },
    {
     "file": "examples/str8.c",
@@ -452,7 +420,22 @@
     "by": "law_str8_eq_is_bytewise",
     "witness": "carat_harness.assertion.1: line 7 law_str8_eq_is_bytewise",
     "mutated": "str8_eq",
-    "seconds": 0.52
+    "seconds": 0.35
+   },
+   {
+    "file": "examples/str8.c",
+    "line": 10,
+    "col": 68,
+    "mutator": "ARITHMETIC_BASE",
+    "from": "-",
+    "to": "+",
+    "module": "str8",
+    "k": 26,
+    "verdict": "caught",
+    "by": "law_str8_slice_inside",
+    "witness": "carat_harness.assertion.1: line 8 law_str8_slice_inside",
+    "mutated": "str8_slice",
+    "seconds": 0.15
    },
    {
     "file": "examples/str8.c",
@@ -467,7 +450,7 @@
     "by": "law_str8_eq_is_bytewise",
     "witness": "memcmp.precondition.2: line 21 memcpy region 2 readable",
     "mutated": "str8_eq",
-    "seconds": 0.53
+    "seconds": 0.43
    },
    {
     "file": "examples/str8.c",
@@ -477,27 +460,27 @@
     "from": "==",
     "to": "!=",
     "module": "str8",
-    "k": 32,
+    "k": 31,
     "verdict": "caught",
     "by": "law_str8_eq_is_bytewise",
     "witness": "carat_harness.assertion.1: line 7 law_str8_eq_is_bytewise",
     "mutated": "str8_eq",
-    "seconds": 0.51
+    "seconds": 0.41
    },
    {
     "file": "examples/str8.c",
-    "line": 18,
-    "col": 20,
-    "mutator": "CONDITIONALS_BOUNDARY",
-    "from": "<=",
-    "to": "<",
+    "line": 14,
+    "col": 15,
+    "mutator": "CONDITIONALS_NEGATION",
+    "from": "==",
+    "to": "!=",
     "module": "str8",
-    "k": 31,
+    "k": 28,
     "verdict": "caught",
-    "by": "law_str8_prefix_is_leading_bytes",
-    "witness": "carat_harness.assertion.1: line 7 law_str8_prefix_is_leading_bytes",
-    "mutated": "str8_has_prefix",
-    "seconds": 0.94
+    "by": "law_str8_eq_is_bytewise",
+    "witness": "memcmp.precondition.2: line 21 memcpy region 2 readable",
+    "mutated": "str8_eq",
+    "seconds": 0.47
    },
    {
     "file": "examples/str8.c",
@@ -507,12 +490,12 @@
     "from": "<=",
     "to": ">",
     "module": "str8",
-    "k": 34,
+    "k": 33,
     "verdict": "caught",
     "by": "law_str8_prefix_is_leading_bytes",
     "witness": "carat_harness.assertion.1: line 7 law_str8_prefix_is_leading_bytes",
     "mutated": "str8_has_prefix",
-    "seconds": 0.82
+    "seconds": 0.66
    },
    {
     "file": "examples/str8.c",
@@ -522,17 +505,32 @@
     "from": "&&",
     "to": "||",
     "module": "str8",
-    "k": 33,
+    "k": 34,
     "verdict": "caught",
     "by": "law_str8_prefix_is_leading_bytes",
     "witness": "carat_harness.assertion.1: line 7 law_str8_prefix_is_leading_bytes",
     "mutated": "str8_has_prefix",
-    "seconds": 0.79
+    "seconds": 0.72
+   },
+   {
+    "file": "examples/str8.c",
+    "line": 18,
+    "col": 20,
+    "mutator": "CONDITIONALS_BOUNDARY",
+    "from": "<=",
+    "to": "<",
+    "module": "str8",
+    "k": 32,
+    "verdict": "caught",
+    "by": "law_str8_prefix_is_leading_bytes",
+    "witness": "carat_harness.assertion.1: line 7 law_str8_prefix_is_leading_bytes",
+    "mutated": "str8_has_prefix",
+    "seconds": 0.71
    }
   ]
  },
  "examples/arena.c": {
-  "key": "cabca9d979d98526",
+  "key": "5078ab70e9935801",
   "verdicts": [
    {
     "file": "examples/arena.c",
@@ -547,22 +545,7 @@
     "by": "law_arena_alloc_advances",
     "witness": "arena_alloc.overflow.1: line 11 arithmetic overflow on unsigned - in align - (unsigned long int)1",
     "mutated": "arena_alloc",
-    "seconds": 0.31
-   },
-   {
-    "file": "examples/arena.c",
-    "line": 11,
-    "col": 17,
-    "mutator": "INVERT_LOGICAL",
-    "from": "||",
-    "to": "&&",
-    "module": "arena",
-    "k": 37,
-    "verdict": "caught",
-    "by": "law_arena_alloc_advances",
-    "witness": "arena_alloc.overflow.1: line 11 arithmetic overflow on unsigned - in align - (unsigned long int)1",
-    "mutated": "arena_alloc",
-    "seconds": 0.32
+    "seconds": 0.23
    },
    {
     "file": "examples/arena.c",
@@ -577,7 +560,7 @@
     "by": "law_arena_alloc_advances",
     "witness": "arena_alloc.overflow.1: line 11 arithmetic overflow on unsigned + in align + (unsigned long int)1",
     "mutated": "arena_alloc",
-    "seconds": 0.27
+    "seconds": 0.26
    },
    {
     "file": "examples/arena.c",
@@ -592,22 +575,7 @@
     "by": "law_arena_alloc_exact",
     "witness": "carat_harness.assertion.1: line 8 law_arena_alloc_exact",
     "mutated": "arena_alloc",
-    "seconds": 0.67
-   },
-   {
-    "file": "examples/arena.c",
-    "line": 11,
-    "col": 42,
-    "mutator": "CONDITIONALS_NEGATION",
-    "from": "!=",
-    "to": "==",
-    "module": "arena",
-    "k": 38,
-    "verdict": "caught",
-    "by": "law_arena_alloc_exact",
-    "witness": "carat_harness.assertion.1: line 8 law_arena_alloc_exact",
-    "mutated": "arena_alloc",
-    "seconds": 0.68
+    "seconds": 0.53
    },
    {
     "file": "examples/arena.c",
@@ -622,7 +590,22 @@
     "by": "law_arena_alloc_advances",
     "witness": "carat_harness.assertion.1: line 8 law_arena_alloc_advances",
     "mutated": "arena_alloc",
-    "seconds": 0.29
+    "seconds": 0.26
+   },
+   {
+    "file": "examples/arena.c",
+    "line": 11,
+    "col": 42,
+    "mutator": "CONDITIONALS_NEGATION",
+    "from": "!=",
+    "to": "==",
+    "module": "arena",
+    "k": 38,
+    "verdict": "caught",
+    "by": "law_arena_alloc_exact",
+    "witness": "carat_harness.assertion.1: line 8 law_arena_alloc_exact",
+    "mutated": "arena_alloc",
+    "seconds": 0.4
    },
    {
     "file": "examples/arena.c",
@@ -632,27 +615,12 @@
     "from": ">",
     "to": ">=",
     "module": "arena",
-    "k": 42,
-    "verdict": "caught",
-    "by": "law_arena_alloc_exact",
-    "witness": "carat_harness.assertion.1: line 8 law_arena_alloc_exact",
-    "mutated": "arena_alloc",
-    "seconds": 0.57
-   },
-   {
-    "file": "examples/arena.c",
-    "line": 15,
-    "col": 14,
-    "mutator": "CONDITIONALS_NEGATION",
-    "from": ">",
-    "to": "<=",
-    "module": "arena",
     "k": 41,
     "verdict": "caught",
     "by": "law_arena_alloc_exact",
     "witness": "carat_harness.assertion.1: line 8 law_arena_alloc_exact",
     "mutated": "arena_alloc",
-    "seconds": 0.56
+    "seconds": 0.55
    },
    {
     "file": "examples/arena.c",
@@ -662,27 +630,42 @@
     "from": ">",
     "to": ">=",
     "module": "arena",
+    "k": 42,
+    "verdict": "caught",
+    "by": "law_arena_alloc_exact",
+    "witness": "carat_harness.assertion.1: line 8 law_arena_alloc_exact",
+    "mutated": "arena_alloc",
+    "seconds": 0.53
+   },
+   {
+    "file": "examples/arena.c",
+    "line": 15,
+    "col": 14,
+    "mutator": "CONDITIONALS_NEGATION",
+    "from": ">",
+    "to": "<=",
+    "module": "arena",
     "k": 43,
     "verdict": "caught",
     "by": "law_arena_alloc_exact",
     "witness": "carat_harness.assertion.1: line 8 law_arena_alloc_exact",
     "mutated": "arena_alloc",
-    "seconds": 0.62
+    "seconds": 0.5
    },
    {
     "file": "examples/arena.c",
-    "line": 16,
-    "col": 24,
-    "mutator": "ARITHMETIC_BASE",
-    "from": "+",
-    "to": "-",
+    "line": 11,
+    "col": 17,
+    "mutator": "INVERT_LOGICAL",
+    "from": "||",
+    "to": "&&",
     "module": "arena",
-    "k": 47,
+    "k": 37,
     "verdict": "caught",
     "by": "law_arena_alloc_advances",
-    "witness": "arena_alloc.precondition_instance.1: line 18 memset destination region writeable",
+    "witness": "arena_alloc.overflow.1: line 11 arithmetic overflow on unsigned - in align - (unsigned long int)1",
     "mutated": "arena_alloc",
-    "seconds": 0.34
+    "seconds": 0.25
    },
    {
     "file": "examples/arena.c",
@@ -697,7 +680,22 @@
     "by": "law_arena_alloc_advances",
     "witness": "__builtin___memset_chk.overflow.1: line 33 arithmetic overflow on unsigned to signed type conversion in (signed long int)n",
     "mutated": "arena_alloc",
-    "seconds": 0.33
+    "seconds": 0.31
+   },
+   {
+    "file": "examples/arena.c",
+    "line": 16,
+    "col": 24,
+    "mutator": "ARITHMETIC_BASE",
+    "from": "+",
+    "to": "-",
+    "module": "arena",
+    "k": 44,
+    "verdict": "caught",
+    "by": "law_arena_alloc_advances",
+    "witness": "arena_alloc.precondition_instance.1: line 18 memset destination region writeable",
+    "mutated": "arena_alloc",
+    "seconds": 0.26
    },
    {
     "file": "examples/arena.c",
@@ -712,22 +710,7 @@
     "by": "law_arena_alloc_advances",
     "witness": "arena_alloc.overflow.6: line 17 arithmetic overflow on unsigned - in aligned - size",
     "mutated": "arena_alloc",
-    "seconds": 0.31
-   },
-   {
-    "file": "examples/arena.c",
-    "line": 15,
-    "col": 42,
-    "mutator": "ARITHMETIC_BASE",
-    "from": "-",
-    "to": "+",
-    "module": "arena",
-    "k": 45,
-    "verdict": "caught",
-    "by": "law_arena_alloc_advances",
-    "witness": "arena_alloc.precondition_instance.1: line 18 memset destination region writeable",
-    "mutated": "arena_alloc",
-    "seconds": 0.29
+    "seconds": 0.26
    },
    {
     "file": "examples/arena.c",
@@ -737,17 +720,32 @@
     "from": ">",
     "to": "<=",
     "module": "arena",
-    "k": 44,
+    "k": 50,
     "verdict": "caught",
     "by": "law_arena_alloc_advances",
     "witness": "__builtin___memset_chk.overflow.1: line 33 arithmetic overflow on unsigned to signed type conversion in (signed long int)n",
     "mutated": "arena_alloc",
-    "seconds": 0.29
+    "seconds": 0.32
+   },
+   {
+    "file": "examples/arena.c",
+    "line": 15,
+    "col": 42,
+    "mutator": "ARITHMETIC_BASE",
+    "from": "-",
+    "to": "+",
+    "module": "arena",
+    "k": 49,
+    "verdict": "caught",
+    "by": "law_arena_alloc_advances",
+    "witness": "arena_alloc.precondition_instance.1: line 18 memset destination region writeable",
+    "mutated": "arena_alloc",
+    "seconds": 0.26
    }
   ]
  },
  "examples/bytebuf.c": {
-  "key": "390333592932e816",
+  "key": "24538dab26acbdf3",
   "verdicts": [
    {
     "file": "examples/bytebuf.c",
@@ -757,11 +755,11 @@
     "from": "<=",
     "to": "<",
     "module": "bytebuf",
-    "k": 49,
+    "k": 45,
     "verdict": "unknown",
-    "why": "bytebuf_join: timed out after 60s",
+    "why": "bytebuf_append: timed out after 60s",
     "mutated": "bytebuf_reserve",
-    "seconds": 138.3
+    "seconds": 132.73
    },
    {
     "file": "examples/bytebuf.c",
@@ -771,25 +769,11 @@
     "from": "<",
     "to": "<=",
     "module": "bytebuf",
-    "k": 50,
+    "k": 47,
     "verdict": "unknown",
-    "why": "bytebuf_join: timed out after 60s",
+    "why": "bytebuf_append: timed out after 60s",
     "mutated": "bytebuf_reserve",
-    "seconds": 140.72
-   },
-   {
-    "file": "examples/bytebuf.c",
-    "line": 41,
-    "col": 29,
-    "mutator": "INCREMENT_DECREMENT",
-    "from": "++",
-    "to": "--",
-    "module": "bytebuf",
-    "k": 55,
-    "verdict": "unknown",
-    "why": "bytebuf_join: timed out after 60s",
-    "mutated": "bytebuf_join",
-    "seconds": 123.21
+    "seconds": 133.79
    },
    {
     "file": "examples/bytebuf.c",
@@ -804,7 +788,7 @@
     "by": "law_bytebuf_append_concat",
     "witness": "memcmp.precondition.1: line 19 memcmp region 1 readable",
     "mutated": "bytebuf_reserve",
-    "seconds": 1.87
+    "seconds": 1.15
    },
    {
     "file": "examples/bytebuf.c",
@@ -814,12 +798,12 @@
     "from": "==",
     "to": "!=",
     "module": "bytebuf",
-    "k": 54,
+    "k": 53,
     "verdict": "caught",
     "by": "law_bytebuf_append_concat",
     "witness": "bytebuf_append.precondition_instance.3: line 31 memcpy destination region writeable",
     "mutated": "bytebuf_append",
-    "seconds": 0.65
+    "seconds": 1.38
    },
    {
     "file": "examples/bytebuf.c",
@@ -829,40 +813,26 @@
     "from": "!=",
     "to": "==",
     "module": "bytebuf",
-    "k": 53,
+    "k": 56,
     "verdict": "caught",
     "by": "law_bytebuf_append_concat",
     "witness": "carat_harness.assertion.1: line 8 law_bytebuf_append_concat",
     "mutated": "bytebuf_append",
-    "seconds": 1.04
+    "seconds": 0.64
    },
    {
     "file": "examples/bytebuf.c",
     "line": 41,
-    "col": 23,
-    "mutator": "CONDITIONALS_BOUNDARY",
-    "from": "<",
-    "to": "<=",
+    "col": 29,
+    "mutator": "INCREMENT_DECREMENT",
+    "from": "++",
+    "to": "--",
     "module": "bytebuf",
-    "k": 56,
+    "k": 52,
     "verdict": "unknown",
     "why": "bytebuf_join: timed out after 60s",
     "mutated": "bytebuf_join",
-    "seconds": 122.35
-   },
-   {
-    "file": "examples/bytebuf.c",
-    "line": 42,
-    "col": 10,
-    "mutator": "CONDITIONALS_NEGATION",
-    "from": ">",
-    "to": "<=",
-    "module": "bytebuf",
-    "k": 58,
-    "verdict": "unknown",
-    "why": "bytebuf_join: timed out after 60s",
-    "mutated": "bytebuf_join",
-    "seconds": 122.69
+    "seconds": 64.71
    },
    {
     "file": "examples/bytebuf.c",
@@ -872,11 +842,54 @@
     "from": ">",
     "to": ">=",
     "module": "bytebuf",
+    "k": 54,
+    "verdict": "unknown",
+    "why": "bytebuf_join: timed out after 60s",
+    "mutated": "bytebuf_join",
+    "seconds": 71.86
+   },
+   {
+    "file": "examples/bytebuf.c",
+    "line": 42,
+    "col": 10,
+    "mutator": "CONDITIONALS_NEGATION",
+    "from": ">",
+    "to": "<=",
+    "module": "bytebuf",
+    "k": 55,
+    "verdict": "unknown",
+    "why": "bytebuf_join: timed out after 60s",
+    "mutated": "bytebuf_join",
+    "seconds": 66.55
+   },
+   {
+    "file": "examples/bytebuf.c",
+    "line": 31,
+    "col": 18,
+    "mutator": "ARITHMETIC_BASE",
+    "from": "+",
+    "to": "-",
+    "module": "bytebuf",
+    "k": 58,
+    "verdict": "caught",
+    "by": "law_bytebuf_append_concat",
+    "witness": "bytebuf_append.precondition_instance.3: line 31 memcpy destination region writeable",
+    "mutated": "bytebuf_append",
+    "seconds": 1.77
+   },
+   {
+    "file": "examples/bytebuf.c",
+    "line": 41,
+    "col": 23,
+    "mutator": "CONDITIONALS_BOUNDARY",
+    "from": "<",
+    "to": "<=",
+    "module": "bytebuf",
     "k": 57,
     "verdict": "unknown",
     "why": "bytebuf_join: timed out after 60s",
     "mutated": "bytebuf_join",
-    "seconds": 122.78
+    "seconds": 65.8
    },
    {
     "file": "examples/bytebuf.c",
@@ -890,36 +903,7 @@
     "verdict": "unknown",
     "why": "bytebuf_join: timed out after 60s",
     "mutated": "bytebuf_join",
-    "seconds": 122.33
-   },
-   {
-    "file": "examples/bytebuf.c",
-    "line": 31,
-    "col": 18,
-    "mutator": "ARITHMETIC_BASE",
-    "from": "+",
-    "to": "-",
-    "module": "bytebuf",
-    "k": 52,
-    "verdict": "caught",
-    "by": "law_bytebuf_append_concat",
-    "witness": "bytebuf_append.precondition_instance.3: line 31 memcpy destination region writeable",
-    "mutated": "bytebuf_append",
-    "seconds": 1.92
-   },
-   {
-    "file": "examples/bytebuf.c",
-    "line": 41,
-    "col": 23,
-    "mutator": "CONDITIONALS_NEGATION",
-    "from": "<",
-    "to": ">=",
-    "module": "bytebuf",
-    "k": 62,
-    "verdict": "unknown",
-    "why": "bytebuf_join: timed out after 60s",
-    "mutated": "bytebuf_join",
-    "seconds": 123.44
+    "seconds": 65.47
    },
    {
     "file": "examples/bytebuf.c",
@@ -933,7 +917,7 @@
     "verdict": "unknown",
     "why": "bytebuf_join: timed out after 60s",
     "mutated": "bytebuf_join",
-    "seconds": 122.37
+    "seconds": 65.3
    },
    {
     "file": "examples/bytebuf.c",
@@ -947,7 +931,21 @@
     "verdict": "unknown",
     "why": "bytebuf_join: timed out after 60s",
     "mutated": "bytebuf_join",
-    "seconds": 122.37
+    "seconds": 66.62
+   },
+   {
+    "file": "examples/bytebuf.c",
+    "line": 41,
+    "col": 23,
+    "mutator": "CONDITIONALS_NEGATION",
+    "from": "<",
+    "to": ">=",
+    "module": "bytebuf",
+    "k": 62,
+    "verdict": "unknown",
+    "why": "bytebuf_join: timed out after 60s",
+    "mutated": "bytebuf_join",
+    "seconds": 66.38
    },
    {
     "file": "examples/bytebuf.c",
@@ -959,29 +957,15 @@
     "module": "bytebuf",
     "k": 121,
     "verdict": "unknown",
-    "why": "bytebuf_join: timed out after 60s",
+    "why": "bytebuf_append: timed out after 60s",
     "mutated": "bytebuf_reserve",
-    "seconds": 203.62
+    "seconds": 189.44
    }
   ]
  },
  "examples/histo.c": {
-  "key": "a94454ab62daca17",
+  "key": "2bd922b0fcc45228",
   "verdicts": [
-   {
-    "file": "examples/histo.c",
-    "line": 15,
-    "col": 16,
-    "mutator": "ARITHMETIC_BASE",
-    "from": "*",
-    "to": "/",
-    "module": "histo",
-    "k": 63,
-    "verdict": "unknown",
-    "why": "histo_bytes: timed out after 60s",
-    "mutated": "count_chunk",
-    "seconds": 121.38
-   },
    {
     "file": "examples/histo.c",
     "line": 16,
@@ -994,7 +978,21 @@
     "verdict": "unknown",
     "why": "histo_bytes: timed out after 60s",
     "mutated": "count_chunk",
-    "seconds": 121.06
+    "seconds": 120.64
+   },
+   {
+    "file": "examples/histo.c",
+    "line": 15,
+    "col": 16,
+    "mutator": "ARITHMETIC_BASE",
+    "from": "*",
+    "to": "/",
+    "module": "histo",
+    "k": 63,
+    "verdict": "unknown",
+    "why": "histo_bytes: timed out after 60s",
+    "mutated": "count_chunk",
+    "seconds": 120.47
    },
    {
     "file": "examples/histo.c",
@@ -1008,63 +1006,7 @@
     "verdict": "unknown",
     "why": "histo_bytes: timed out after 60s",
     "mutated": "count_chunk",
-    "seconds": 121.99
-   },
-   {
-    "file": "examples/histo.c",
-    "line": 14,
-    "col": 20,
-    "mutator": "ARITHMETIC_BASE",
-    "from": "/",
-    "to": "*",
-    "module": "histo",
-    "k": 66,
-    "verdict": "unknown",
-    "why": "histo_bytes: timed out after 60s",
-    "mutated": "count_chunk",
-    "seconds": 121
-   },
-   {
-    "file": "examples/histo.c",
-    "line": 16,
-    "col": 48,
-    "mutator": "ARITHMETIC_BASE",
-    "from": "+",
-    "to": "-",
-    "module": "histo",
-    "k": 67,
-    "verdict": "unknown",
-    "why": "histo_bytes: timed out after 60s",
-    "mutated": "count_chunk",
-    "seconds": 121.15
-   },
-   {
-    "file": "examples/histo.c",
-    "line": 17,
-    "col": 31,
-    "mutator": "INCREMENT_DECREMENT",
-    "from": "++",
-    "to": "--",
-    "module": "histo",
-    "k": 71,
-    "verdict": "unknown",
-    "why": "histo_bytes: timed out after 60s",
-    "mutated": "count_chunk",
-    "seconds": 121.55
-   },
-   {
-    "file": "examples/histo.c",
-    "line": 17,
-    "col": 24,
-    "mutator": "CONDITIONALS_BOUNDARY",
-    "from": "<",
-    "to": "<=",
-    "module": "histo",
-    "k": 68,
-    "verdict": "unknown",
-    "why": "histo_bytes: timed out after 60s",
-    "mutated": "count_chunk",
-    "seconds": 121.95
+    "seconds": 120.58
    },
    {
     "file": "examples/histo.c",
@@ -1078,7 +1020,35 @@
     "verdict": "unknown",
     "why": "histo_bytes: timed out after 60s",
     "mutated": "histo_bytes",
-    "seconds": 121.68
+    "seconds": 120.54
+   },
+   {
+    "file": "examples/histo.c",
+    "line": 17,
+    "col": 31,
+    "mutator": "INCREMENT_DECREMENT",
+    "from": "++",
+    "to": "--",
+    "module": "histo",
+    "k": 66,
+    "verdict": "unknown",
+    "why": "histo_bytes: timed out after 60s",
+    "mutated": "count_chunk",
+    "seconds": 120.79
+   },
+   {
+    "file": "examples/histo.c",
+    "line": 14,
+    "col": 20,
+    "mutator": "ARITHMETIC_BASE",
+    "from": "/",
+    "to": "*",
+    "module": "histo",
+    "k": 67,
+    "verdict": "unknown",
+    "why": "histo_bytes: timed out after 60s",
+    "mutated": "count_chunk",
+    "seconds": 120.59
    },
    {
     "file": "examples/histo.c",
@@ -1088,11 +1058,11 @@
     "from": "<",
     "to": ">=",
     "module": "histo",
-    "k": 72,
+    "k": 68,
     "verdict": "unknown",
     "why": "histo_bytes: timed out after 60s",
     "mutated": "histo_bytes",
-    "seconds": 122.18
+    "seconds": 120.54
    },
    {
     "file": "examples/histo.c",
@@ -1106,7 +1076,21 @@
     "verdict": "unknown",
     "why": "histo_bytes: timed out after 60s",
     "mutated": "histo_bytes",
-    "seconds": 121.39
+    "seconds": 120.44
+   },
+   {
+    "file": "examples/histo.c",
+    "line": 17,
+    "col": 24,
+    "mutator": "CONDITIONALS_BOUNDARY",
+    "from": "<",
+    "to": "<=",
+    "module": "histo",
+    "k": 69,
+    "verdict": "unknown",
+    "why": "histo_bytes: timed out after 60s",
+    "mutated": "count_chunk",
+    "seconds": 120.5
    },
    {
     "file": "examples/histo.c",
@@ -1120,21 +1104,7 @@
     "verdict": "unknown",
     "why": "histo_bytes: timed out after 60s",
     "mutated": "histo_bytes",
-    "seconds": 121.25
-   },
-   {
-    "file": "examples/histo.c",
-    "line": 17,
-    "col": 24,
-    "mutator": "CONDITIONALS_NEGATION",
-    "from": "<",
-    "to": ">=",
-    "module": "histo",
-    "k": 69,
-    "verdict": "unknown",
-    "why": "histo_bytes: timed out after 60s",
-    "mutated": "count_chunk",
-    "seconds": 121.01
+    "seconds": 120.5
    },
    {
     "file": "examples/histo.c",
@@ -1148,7 +1118,21 @@
     "verdict": "unknown",
     "why": "histo_bytes: timed out after 60s",
     "mutated": "histo_bytes",
-    "seconds": 121.42
+    "seconds": 120.5
+   },
+   {
+    "file": "examples/histo.c",
+    "line": 17,
+    "col": 24,
+    "mutator": "CONDITIONALS_NEGATION",
+    "from": "<",
+    "to": ">=",
+    "module": "histo",
+    "k": 72,
+    "verdict": "unknown",
+    "why": "histo_bytes: timed out after 60s",
+    "mutated": "count_chunk",
+    "seconds": 120.95
    },
    {
     "file": "examples/histo.c",
@@ -1158,11 +1142,26 @@
     "from": "<",
     "to": ">=",
     "module": "histo",
-    "k": 77,
-    "verdict": "unknown",
-    "why": "histo_digest: timed out after 60s",
+    "k": 76,
+    "verdict": "caught",
+    "by": "law_histo_digest_sensitive",
+    "witness": "carat_harness.assertion.1: line 6 law_histo_digest_sensitive",
     "mutated": "histo_digest",
-    "seconds": 61.19
+    "seconds": 0.2
+   },
+   {
+    "file": "examples/histo.c",
+    "line": 16,
+    "col": 48,
+    "mutator": "ARITHMETIC_BASE",
+    "from": "+",
+    "to": "-",
+    "module": "histo",
+    "k": 71,
+    "verdict": "unknown",
+    "why": "histo_bytes: timed out after 60s",
+    "mutated": "count_chunk",
+    "seconds": 103.78
    },
    {
     "file": "examples/histo.c",
@@ -1172,26 +1171,12 @@
     "from": "++",
     "to": "--",
     "module": "histo",
-    "k": 76,
+    "k": 77,
     "verdict": "caught",
-    "by": "histo_digest",
+    "by": "law_histo_digest_sensitive",
     "witness": "histo_digest.overflow.4: line 32 arithmetic overflow on unsigned - in b - 1ul",
     "mutated": "histo_digest",
-    "seconds": 0.32
-   },
-   {
-    "file": "examples/histo.c",
-    "line": 25,
-    "col": 25,
-    "mutator": "CONDITIONALS_BOUNDARY",
-    "from": "<",
-    "to": "<=",
-    "module": "histo",
-    "k": 79,
-    "verdict": "unknown",
-    "why": "histo_bytes: timed out after 60s",
-    "mutated": "histo_bytes",
-    "seconds": 121.63
+    "seconds": 0.17
    },
    {
     "file": "examples/histo.c",
@@ -1203,10 +1188,10 @@
     "module": "histo",
     "k": 78,
     "verdict": "caught",
-    "by": "histo_digest",
+    "by": "law_histo_digest_sensitive",
     "witness": "histo_digest.unwind.1: line 32 unwinding assertion loop 1",
     "mutated": "histo_digest",
-    "seconds": 1.64
+    "seconds": 0.26
    },
    {
     "file": "examples/histo.c",
@@ -1216,11 +1201,12 @@
     "from": "<",
     "to": ">=",
     "module": "histo",
-    "k": 80,
-    "verdict": "unknown",
-    "why": "histo_digest: timed out after 60s",
+    "k": 79,
+    "verdict": "caught",
+    "by": "law_histo_digest_sensitive",
+    "witness": "carat_harness.assertion.1: line 6 law_histo_digest_sensitive",
     "mutated": "histo_digest",
-    "seconds": 63.31
+    "seconds": 0.28
    },
    {
     "file": "examples/histo.c",
@@ -1230,12 +1216,12 @@
     "from": "++",
     "to": "--",
     "module": "histo",
-    "k": 81,
+    "k": 80,
     "verdict": "caught",
-    "by": "histo_digest",
+    "by": "law_histo_digest_sensitive",
     "witness": "histo_digest.unwind.0: line 34 unwinding assertion loop 0",
     "mutated": "histo_digest",
-    "seconds": 0.36
+    "seconds": 0.27
    },
    {
     "file": "examples/histo.c",
@@ -1245,12 +1231,26 @@
     "from": "*",
     "to": "/",
     "module": "histo",
-    "k": 82,
+    "k": 81,
     "verdict": "caught",
-    "by": "histo_digest",
+    "by": "law_histo_digest_sensitive",
     "witness": "histo_digest.unwind.1: line 32 unwinding assertion loop 1",
     "mutated": "histo_digest",
-    "seconds": 0.92
+    "seconds": 0.32
+   },
+   {
+    "file": "examples/histo.c",
+    "line": 25,
+    "col": 25,
+    "mutator": "CONDITIONALS_BOUNDARY",
+    "from": "<",
+    "to": "<=",
+    "module": "histo",
+    "k": 86,
+    "verdict": "unknown",
+    "why": "histo_bytes: timed out after 60s",
+    "mutated": "histo_bytes",
+    "seconds": 120.39
    },
    {
     "file": "examples/histo.c",
@@ -1260,17 +1260,17 @@
     "from": "<",
     "to": "<=",
     "module": "histo",
-    "k": 84,
+    "k": 87,
     "verdict": "caught",
     "by": "histo_digest",
     "witness": "histo_digest.pointer_dereference.5: line 33 dereference failure: pointer outside object bounds in h[(signed long int)b]",
     "mutated": "histo_digest",
-    "seconds": 29.61
+    "seconds": 68.88
    }
   ]
  },
  "examples/gate.c": {
-  "key": "085f450b201224e8",
+  "key": "9b341ba3f715e3f3",
   "verdicts": [
    {
     "file": "examples/gate.c",
@@ -1280,7 +1280,31 @@
     "from": "!=",
     "to": "==",
     "module": "gate",
+    "k": 82,
+    "verdict": "no-claims",
+    "seconds": 0
+   },
+   {
+    "file": "examples/gate.c",
+    "line": 19,
+    "col": 25,
+    "mutator": "CONDITIONALS_BOUNDARY",
+    "from": "<",
+    "to": "<=",
+    "module": "gate",
     "k": 83,
+    "verdict": "no-claims",
+    "seconds": 0
+   },
+   {
+    "file": "examples/gate.c",
+    "line": 19,
+    "col": 25,
+    "mutator": "CONDITIONALS_NEGATION",
+    "from": "<",
+    "to": ">=",
+    "module": "gate",
+    "k": 84,
     "verdict": "no-claims",
     "seconds": 0
    },
@@ -1292,31 +1316,7 @@
     "from": "++",
     "to": "--",
     "module": "gate",
-    "k": 87,
-    "verdict": "no-claims",
-    "seconds": 0
-   },
-   {
-    "file": "examples/gate.c",
-    "line": 19,
-    "col": 25,
-    "mutator": "CONDITIONALS_BOUNDARY",
-    "from": "<",
-    "to": "<=",
-    "module": "gate",
     "k": 85,
-    "verdict": "no-claims",
-    "seconds": 0
-   },
-   {
-    "file": "examples/gate.c",
-    "line": 19,
-    "col": 25,
-    "mutator": "CONDITIONALS_NEGATION",
-    "from": "<",
-    "to": ">=",
-    "module": "gate",
-    "k": 86,
     "verdict": "no-claims",
     "seconds": 0
    },
@@ -1335,18 +1335,6 @@
    {
     "file": "examples/gate.c",
     "line": 21,
-    "col": 22,
-    "mutator": "INVERT_LOGICAL",
-    "from": "&&",
-    "to": "||",
-    "module": "gate",
-    "k": 89,
-    "verdict": "no-claims",
-    "seconds": 0
-   },
-   {
-    "file": "examples/gate.c",
-    "line": 21,
     "col": 27,
     "mutator": "ARITHMETIC_BASE",
     "from": "%",
@@ -1359,12 +1347,36 @@
    {
     "file": "examples/gate.c",
     "line": 21,
+    "col": 22,
+    "mutator": "INVERT_LOGICAL",
+    "from": "&&",
+    "to": "||",
+    "module": "gate",
+    "k": 89,
+    "verdict": "no-claims",
+    "seconds": 0
+   },
+   {
+    "file": "examples/gate.c",
+    "line": 21,
     "col": 38,
     "mutator": "CONDITIONALS_NEGATION",
     "from": "==",
     "to": "!=",
     "module": "gate",
     "k": 91,
+    "verdict": "no-claims",
+    "seconds": 0
+   },
+   {
+    "file": "examples/gate.c",
+    "line": 22,
+    "col": 50,
+    "mutator": "ARITHMETIC_BASE",
+    "from": "+",
+    "to": "-",
+    "module": "gate",
+    "k": 92,
     "verdict": "no-claims",
     "seconds": 0
    },
@@ -1388,19 +1400,7 @@
     "from": "<",
     "to": "<=",
     "module": "gate",
-    "k": 95,
-    "verdict": "no-claims",
-    "seconds": 0
-   },
-   {
-    "file": "examples/gate.c",
-    "line": 22,
-    "col": 50,
-    "mutator": "ARITHMETIC_BASE",
-    "from": "+",
-    "to": "-",
-    "module": "gate",
-    "k": 92,
+    "k": 94,
     "verdict": "no-claims",
     "seconds": 0
    },
@@ -1412,31 +1412,7 @@
     "from": "<",
     "to": ">=",
     "module": "gate",
-    "k": 94,
-    "verdict": "no-claims",
-    "seconds": 0
-   },
-   {
-    "file": "examples/gate.c",
-    "line": 35,
-    "col": 25,
-    "mutator": "CONDITIONALS_NEGATION",
-    "from": "<",
-    "to": ">=",
-    "module": "gate",
     "k": 96,
-    "verdict": "no-claims",
-    "seconds": 0
-   },
-   {
-    "file": "examples/gate.c",
-    "line": 41,
-    "col": 25,
-    "mutator": "CONDITIONALS_BOUNDARY",
-    "from": "<",
-    "to": "<=",
-    "module": "gate",
-    "k": 99,
     "verdict": "no-claims",
     "seconds": 0
    },
@@ -1454,13 +1430,25 @@
    },
    {
     "file": "examples/gate.c",
-    "line": 41,
-    "col": 31,
-    "mutator": "INCREMENT_DECREMENT",
-    "from": "++",
-    "to": "--",
+    "line": 35,
+    "col": 25,
+    "mutator": "CONDITIONALS_NEGATION",
+    "from": "<",
+    "to": ">=",
     "module": "gate",
-    "k": 100,
+    "k": 95,
+    "verdict": "no-claims",
+    "seconds": 0
+   },
+   {
+    "file": "examples/gate.c",
+    "line": 41,
+    "col": 25,
+    "mutator": "CONDITIONALS_BOUNDARY",
+    "from": "<",
+    "to": "<=",
+    "module": "gate",
+    "k": 98,
     "verdict": "no-claims",
     "seconds": 0
    },
@@ -1472,14 +1460,26 @@
     "from": "<",
     "to": ">=",
     "module": "gate",
-    "k": 98,
+    "k": 99,
+    "verdict": "no-claims",
+    "seconds": 0
+   },
+   {
+    "file": "examples/gate.c",
+    "line": 41,
+    "col": 31,
+    "mutator": "INCREMENT_DECREMENT",
+    "from": "++",
+    "to": "--",
+    "module": "gate",
+    "k": 100,
     "verdict": "no-claims",
     "seconds": 0
    }
   ]
  },
  "src/carat_task.c": {
-  "key": "9a03d247f4a37fd4",
+  "key": "c2e47c85836917ce",
   "verdicts": [
    {
     "file": "src/carat_task.c",
@@ -1501,18 +1501,6 @@
     "from": ">=",
     "to": ">",
     "module": "carat_task",
-    "k": 103,
-    "verdict": "no-claims",
-    "seconds": 0
-   },
-   {
-    "file": "src/carat_task.c",
-    "line": 38,
-    "col": 18,
-    "mutator": "CONDITIONALS_BOUNDARY",
-    "from": ">=",
-    "to": ">",
-    "module": "carat_task",
     "k": 102,
     "verdict": "no-claims",
     "seconds": 0
@@ -1524,6 +1512,18 @@
     "mutator": "INCREMENT_DECREMENT",
     "from": "++",
     "to": "--",
+    "module": "carat_task",
+    "k": 103,
+    "verdict": "no-claims",
+    "seconds": 0
+   },
+   {
+    "file": "src/carat_task.c",
+    "line": 38,
+    "col": 18,
+    "mutator": "CONDITIONALS_BOUNDARY",
+    "from": ">=",
+    "to": ">",
     "module": "carat_task",
     "k": 104,
     "verdict": "no-claims",
@@ -1569,11 +1569,11 @@
     "file": "src/carat_task.c",
     "line": 70,
     "col": 31,
-    "mutator": "CONDITIONALS_BOUNDARY",
+    "mutator": "CONDITIONALS_NEGATION",
     "from": "<",
-    "to": "<=",
+    "to": ">=",
     "module": "carat_task",
-    "k": 108,
+    "k": 109,
     "verdict": "no-claims",
     "seconds": 0
    },
@@ -1581,11 +1581,11 @@
     "file": "src/carat_task.c",
     "line": 70,
     "col": 31,
-    "mutator": "CONDITIONALS_NEGATION",
+    "mutator": "CONDITIONALS_BOUNDARY",
     "from": "<",
-    "to": ">=",
+    "to": "<=",
     "module": "carat_task",
-    "k": 109,
+    "k": 108,
     "verdict": "no-claims",
     "seconds": 0
    },
@@ -1617,11 +1617,11 @@
     "file": "src/carat_task.c",
     "line": 79,
     "col": 23,
-    "mutator": "CONDITIONALS_NEGATION",
+    "mutator": "CONDITIONALS_BOUNDARY",
     "from": "<",
-    "to": ">=",
+    "to": "<=",
     "module": "carat_task",
-    "k": 113,
+    "k": 112,
     "verdict": "no-claims",
     "seconds": 0
    },
@@ -1629,11 +1629,11 @@
     "file": "src/carat_task.c",
     "line": 79,
     "col": 23,
-    "mutator": "CONDITIONALS_BOUNDARY",
+    "mutator": "CONDITIONALS_NEGATION",
     "from": "<",
-    "to": "<=",
+    "to": ">=",
     "module": "carat_task",
-    "k": 112,
+    "k": 113,
     "verdict": "no-claims",
     "seconds": 0
    },
@@ -1712,7 +1712,7 @@
   ]
  },
  "src/carat_cap.c": {
-  "key": "1d2c446d3dfd7497",
+  "key": "22ac11f3aed8b5d1",
   "verdicts": [
    {
     "file": "src/carat_cap.c",
