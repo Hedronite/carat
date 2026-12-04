@@ -11,11 +11,11 @@
 </p>
 
 <p align="center">
-  <a href="#current-state"><img src="https://img.shields.io/badge/Status-v0.0.1%20prototype-C9A46A?style=flat&colorA=0B0B0B" alt="Status: v0.0.1 prototype"></a>
+  <a href="#current-state"><img src="https://img.shields.io/badge/Status-v0.2.0%20post--A4-C9A46A?style=flat&colorA=0B0B0B" alt="Status: v0.2.0 post-A4"></a>
   <a href="docs/CARAT.md"><img src="https://img.shields.io/badge/C-C23-C9A46A?style=flat&colorA=0B0B0B&logo=c&logoColor=C9A46A" alt="C23"></a>
   <a href="#the-c-tops-gate"><img src="https://img.shields.io/badge/C--TOPS%200.2-pass-3D46C2?style=flat&colorA=0B0B0B" alt="C-TOPS 0.2: pass"></a>
   <a href="https://github.com/diffblue/cbmc"><img src="https://img.shields.io/badge/CBMC-6.11%20%2B%20CaDiCaL-C9A46A?style=flat&colorA=0B0B0B" alt="CBMC 6.11 + CaDiCaL"></a>
-  <a href="https://bun.sh"><img src="https://img.shields.io/badge/Bun-1.4-C9A46A?style=flat&colorA=0B0B0B&logo=bun&logoColor=C9A46A" alt="Bun 1.4"></a>
+  <a href="proofs/"><img src="https://img.shields.io/badge/Lean%204-v4.36.0-C9A46A?style=flat&colorA=0B0B0B" alt="Lean 4 v4.36.0"></a>
   <a href="https://hedronite.com"><img src="https://img.shields.io/badge/org-hedronite.com-C9A46A?style=flat&colorA=0B0B0B" alt="hedronite.com"></a>
 </p>
 
@@ -71,7 +71,7 @@ static inline bool law_refusal_means_empty(ratelimit_bucket b, carat_instant now
 The inspector measures the `.c` implementation against the header and traces every counted cost back to its call site:
 
 ```text
-$ bun tools/carat.ts bounds ratelimit_take
+$ ./build/carat bounds ratelimit_take
 axis          declared                           measured
 authority     uses []                            uses []
 cost          alloc 0, copy 0, dispatch 0, sync 0 copy 0, alloc 0, rc 0, guard 8, dispatch 0, sync 0
@@ -91,24 +91,28 @@ error CARAT-ALLOW-002 subset::subset_ptr_to_int: a PointerToIntegral cast from '
 
 ## Quick start
 
-**Current platform:** macOS (Apple Silicon) with Apple Clang 21 (Xcode Command Line Tools), [Bun](https://bun.sh) 1.4, and Homebrew packages for CBMC, `lld` (for wasm32 builds), and `clang-format`. Linux and GCC are not tested yet (cross-target parity via `zig cc` is scheduled in Milestone A2).
+**Current host toolchain:** macOS (Apple Silicon) with Apple Clang 21 (host build pin), Homebrew LLVM/Clang 23 (`llvm@23`, analysis extractor plugin), Rust (`judge/`, `carat` v0.2.0 binary), Lean 4 (`v4.36.0` for `proofs/`), CBMC 6.11 + CaDiCaL, Zig + `wasmtime` + Docker (`CARAT_DOCKER_HOST` for Linux `aarch64-linux-musl` parity), and [Bun](https://bun.sh) 1.4 (for `tools/ctops.ts` gate orchestration and test suites). Native Nix packaging across `aarch64-darwin` and `x86_64-linux` is queued next in **Milestone M0**.
 
 ```sh
-brew install cbmc lld clang-format
+brew install llvm@23 cbmc lld clang-format zig wasmtime
 git clone https://github.com/VirtualMachinist/carat && cd carat
 
-make && ./build/service                  # build and run the example multi-tenant service
-bun tools/carat.ts check                 # run all static rules over every module
-bun tools/carat.ts bounds ratelimit_take # compare declared ceilings vs. measured IR costs
-bun tools/carat.ts prove ratelimit       # run CBMC bit-precise proofs for one module
-bun tools/carat.ts datum diff            # check whether any header contract changed
-bun test                                 # run negative, forgery, subset, cost, and hash tests
-make gate                                # run the full 13-layer C-TOPS verification gate
+make extractor                                     # build Clang 23 C++ extractor plugin
+cargo build --release --manifest-path judge/Cargo.toml
+cp judge/target/release/carat build/carat          # native Rust judge (tools/carat.ts retired)
+
+make && ./build/service                            # build and run the example multi-tenant service
+./build/carat check                                # run all static rules (~6.5 ms median)
+./build/carat bounds ratelimit_take                # compare declared ceilings vs. measured IR costs
+./build/carat prove ratelimit                      # run CBMC bit-precise proofs for one module
+./build/carat datum diff                           # check whether any header contract changed
+bun test                                           # run negative, forgery, subset, cost, oracle, and hash tests
+make gate                                          # run the full C-TOPS verification gate (13 active layers)
 ```
 
-A warm `make gate` takes ~34 seconds (reusing cached law-mutation verdicts from `evidence/spec.json`). A cold run after modifying the inspector or a shared header takes ~9 minutes on 8 cores.
+`./build/carat check` runs in **~6.5 ms median** on warm extracted facts. On G5 sign-off (`919a5b3`), a full cold `make gate` ran in **~170 s** (`spec` layer 151.7 s with empty cache; warm runs reuse `evidence/spec.json`).
 
-Both `carat check --json` and `ctops gate --json` emit structured JSON for CI and coding agents.
+Both `./build/carat check --json` and `bun tools/ctops.ts gate --json` emit structured JSON for CI and coding agents.
 
 ## How Carat works
 
@@ -136,61 +140,64 @@ Carat's agent contract (`docs/REFERENCE.md` plus the three headers in `include/`
 
 ## Current state
 
-Everything below is working and verified on macOS today:
+Everything below is landed and verified on `main` (`919a5b3`, post-A1/A2/A3.1/A3.2/A4):
 
 | Feature | Status | Details |
 |---|---|---|
 | **Dialect & runtime** | Working | `include/carat.h` (117 LOC), `carat_cap.h` (22 LOC), `carat_task.h` (51 LOC), and 102 LOC of trusted C runtime (`src/carat_cap.c`, `src/carat_task.c`) |
-| **Static inspector** | Working | 38 rule codes (`CARAT-*`) covering costs (including macOS fortified `__memcpy_chk` and file-scope fn-ptr tables), capabilities, concurrency tiers, labels, transitive privacy, subset allowlist, and C-POIRE checks |
-| **Bit-precise prover** | Working | CBMC 6.11 + CaDiCaL; **34 claims** in the example suite (**29 proven, 5 checked, 0 assumed, 0 refuted**) with vacuity probes and hash-based staleness tracking |
-| **Law mutation (`spec`)** | Working | **85 mutants** in claim-bearing modules: **55 caught, 5 equivalent, 0 gaps, 25 undecided** (70.6% spec coverage); **5** hand-written "equivalent" mutation acknowledgements confirmed by CBMC |
-| **Negative & forgery suite** | Working | `bun test`: **10/10 test suites, 79 assertions** covering false promises, C-POIRE rules, subset exclusions, cost-model traps, datum-hash invariants, and three full rounds of capability/privacy forgery attacks |
-| **Multi-target modi** | Working | Same C source builds as a native threaded service (`make`) and as zero-import `wasm32` pure/web modules (`make wasm`), producing bit-identical histogram digests |
+| **Clang 23 C++ extractor** | Working | `extractor/carat_extract.cpp` single-pass AST + `PPCallbacks` + LLVM IR plugin emitting `carat.facts/1` (`schemas/carat.facts.v1.schema.json`) |
+| **Native Rust judge** | Working | `judge/` (`carat` v0.2.0, `rayon`-parallelized, `6.5 ms` median `check`, 38 `CARAT-*` rules); `tools/carat.ts` deleted in `d54017c` |
+| **Bit-precise prover** | Working | CBMC 6.11 + CaDiCaL (`--json-ui`); **34 claims** in the example suite (**29 proven, 5 checked, 0 assumed, 0 refuted**) with vacuity probes and hash-based staleness tracking |
+| **Law mutation (`spec`)** | Working | **85 mutants** in claim-bearing modules: **55 caught, 5 equivalent, 0 gaps, 25 undecided**; **5** hand-written "equivalent" mutation acks confirmed by CBMC |
+| **Lean 4 meta-proofs** | Working | `proofs/Proofs/{DatumComposition,MeasureUpperBounds,SubsetNonForgery,LawMutationHonesty}.lean` (`lean4:v4.36.0`, 0 `sorry`, 0 custom axioms) + `proofs/NOT-MODELED.md` |
+| **Cross-target parity** | Working | `-O0` (ASan), `-O2`, `-O3`, `zig cc` `aarch64-linux-musl` (Docker `ubuntu:24.04`), `zig cc` `wasm32-wasi` (`wasmtime`), and zero-import `make wasm` pure/web modules |
+| **Negative & oracle suite** | Working | `bun test`: **15/15 test suites** covering false promises, C-POIRE rules, subset exclusions, cost traps, datum-hash invariants, `carat.facts/1` schema/golden oracle, and three forgery rounds |
 
 ### The C-TOPS gate
 
-`make gate` runs **C-TOPS 0.2** (13 layers, 39 laws mapped to C-POIRE 0.3 conditions):
+`make gate` runs **C-TOPS 0.2** (13 active layers + disabled Tier 2 `fuzz`, 39 laws mapped to C-POIRE 0.3 conditions):
 
-| # | Layer | What it verifies | Warm time |
-|---|---|---|---|
-| 1 | `hygiene` | Toolchain version pin, module manifest, `clang-format` canonical layout | 37 ms |
-| 2 | `build` | `-std=c23 -O2 -Werror` with strict warnings and integer/bounds/pointer overflow traps | 240 ms |
-| 3 | `tests` | 9 test binaries under ASan (`detect_stack_use_after_return=1`) + UBSan, no recovery | 2.7 s |
-| 4 | `coverage` | Non-empty `llvm-cov` profiles meeting per-class line floors (lowest: 88.6%) | 27 ms |
-| 5 | `crap` | Change-risk score per function (`if (...) goto cleanup;` discounted to 0); worst 8/8 | 208 ms |
-| 6 | `mutation` | 139 operator mutants (per-module `.o` cache), all run under ASan + UBSan | 26.1 s |
-| 7 | `memory` | Clang Static Analyzer (`core`, `unix.Malloc`, `deadcode`, `security`): 0 findings | 264 ms |
-| 8 | `parity` | Identical exit code and stdout at `-O0` (ASan), `-O2`, and `-O3` (traps) | 2.4 s |
-| 9 | `thread` | ThreadSanitizer clean on concurrent modules (`gate`, `carat_task`, `carat_cap`) | 889 ms |
-| 10 | `evidence` | `carat prove --stale`: 0 refuted claims, all evidence floors met | 389 ms |
-| 11 | `spec` | Law mutation: 0 unacknowledged spec gaps, 0 contradicted equivalent acks | 52 ms (warm) |
-| 12 | `fuzz` | Tier 2 (libFuzzer on `CARAT_PARSER` targets — planned, skipped at tier 1) | — |
-| ★ | `laws` | Evaluates all 39 laws (35 allow, 4 guidance-only reported as `not-evaluated`) | 659 ms |
+| # | Layer | What it verifies |
+|---|---|---|
+| 1 | `hygiene` | Toolchain version pins (host + Clang 23 analysis), module manifest, `clang-format` canonical layout |
+| 2 | `build` | `-std=c23 -O2 -Werror` with strict warnings and integer/bounds/pointer overflow traps |
+| 3 | `tests` | 9 test binaries under ASan (`detect_stack_use_after_return=1`) + UBSan, no recovery |
+| 4 | `coverage` | Non-empty `llvm-cov` profiles meeting per-class line floors |
+| 5 | `crap` | Change-risk score per function (`if (...) goto cleanup;` discounted to 0) |
+| 6 | `mutation` | Operator mutants (per-module `.o` cache, parallelized), run under ASan + UBSan |
+| 7 | `memory` | Clang Static Analyzer (`core`, `unix.Malloc`, `deadcode`, `security`): 0 findings |
+| 8 | `parity` | Identical exit code & stdout at `-O0` (ASan), `-O2`, `-O3`, `zig cc` `aarch64-linux-musl` (Docker), and `zig cc` `wasm32-wasi` (`wasmtime`) |
+| 9 | `thread` | ThreadSanitizer clean on concurrent modules (`gate`, `carat_task`, `carat_cap`) |
+| 10 | `evidence` | `./build/carat prove --stale`: 0 refuted claims, all evidence floors met |
+| 11 | `spec` | Law mutation via `./build/carat spec`: 0 unacknowledged spec gaps, 0 contradicted equivalent acks |
+| 12 | `lean` | `lake -d proofs build` clean (0 `sorry`, 0 custom axioms, `NOT-MODELED.md` present) |
+| 13 | `fuzz` | Tier 2 (`libFuzzer` on `CARAT_PARSER` targets — disabled in `c-tops.yaml`) |
+| ★ | `laws` | Evaluates all 39 laws against `./build/carat check --json` and layer evidence |
 
-Total warm gate time: **~34 seconds** (cold with empty spec cache: **~535 seconds**).
+G5 baseline (`919a5b3`): **13 active layers green**, cold `spec` **151.7 s**, full gate **169.9 s** (warm runs reuse `evidence/spec.json`).
 
 ### Current limits
 
 Carat narrows how C fails rather than claiming full memory safety:
 
 - **Cross-file lifetimes and aliasing are not checked yet.** A `str8` view into a `bytebuf` goes stale when the buffer grows or is freed (including self-aliasing like `bytebuf_append(&b, bytebuf_view(&b))`), and cross-file leaks/double-frees escape the single-file static analyzer.
-- **`CARAT_TOTAL` assumes non-null pointer parameters.** The CBMC harness currently generates valid stack/heap addresses for pointer arguments, so passing `nullptr` to a pointer parameter is outside the 0.0.1 totality guarantee until nullability annotations land.
+- **`CARAT_TOTAL` assumes non-null pointer parameters.** The CBMC harness currently passes `&local` / valid allocations for pointer parameters, so passing `nullptr` is outside the current totality guarantee until nullability annotations land.
 - **Dynamic out-of-bounds access in non-total functions** is tested by ASan rather than proven (`-fsanitize=bounds` only guards fixed arrays).
-- **Race freedom is tested, not proven.** Concurrency tiers bound which primitives are reachable; TSan tests for actual data races.
-- **Law mutation is bounded and still has symex blind spots.** Equivalence holds up to length 8, and 25/85 mutants in `bytebuf_join` and `histo_bytes` still time out in CBMC symbolic execution (`unknown`).
+- **Race freedom is tested, not proven.** Concurrency tiers separate `shared` (mutexes) and `atomic` (LLVM atomics), while both currently share one integer `sync` cost counter; TSan tests for actual data races.
+- **Law mutation is bounded and still slow on cold sweeps.** Equivalence holds up to length 8 (`SPEC_TIMEOUT_MS = 25_000`), and 25/85 mutants in `bytebuf_join` and `histo_bytes` still time out (`unknown`); two-speed concrete differential fuzzing ahead of CBMC is planned before high-throughput RLVR grading.
 - **No cryptographic signatures or proof certificates yet.** `datum.lock` is SHA-256 hashed, not signed; `proven` rests on CBMC 6.11 + CaDiCaL without independent proof replay.
-- **macOS / Apple Clang 21 only** for the current prototype build.
+- **Host / repo-local couplings queued for M0–M1:** `extractor/Makefile`, `judge/src/facts.rs`, `judge/src/program.rs`, and `c-tops.yaml` still hardcode macOS Homebrew LLVM 23 paths (`.dylib`), `src/`/`examples/` discovery, and Apple Clang version strings; `owner_of` currently splits on only the first `_` segment (underscored multi-segment module stems land in M1); and minor comments/patch strings in `include/carat.h:12` and `judge/src/check.rs` still mention `tools/carat.ts`.
 
 ## Architecture
 
-Right now, `tools/carat.ts` reads Clang IR/AST dumps, judges rules, and drives CBMC all in one TypeScript file. The locked target architecture (`docs/CARAT.md` §17) splits those responsibilities cleanly across five languages with JSON Schema file seams:
+Carat implements the §17 five-language architecture (`docs/CARAT.md`) with JSON Schema file seams:
 
 ```text
          Clang 23 AST plugin + PPCallbacks + LLVM pass (C++)
   .c/.h ───────────────────────────────────────────────────▶ carat.facts/1 (JSON)
                                                                    │
                                                                    ▼
-                                                     Judge & driver gen (Rust)
+                                                   Judge & driver gen (Rust: ./build/carat)
                                                          │               │
                                     carat.diagnostic/1 ◀─┘               └─▶ CBMC drivers (C)
                                                          │               │
@@ -204,19 +211,26 @@ Right now, `tools/carat.ts` reads Clang IR/AST dumps, judges rules, and drives C
 
 | Language | Owns | Never does |
 |---|---|---|
-| **C++** | Single-pass Clang 23 extractor emitting `carat.facts/1` | Judge rules or hold policy |
-| **Rust** | All semantic rules, datum hashing, CFG checks, driver generation (`carat` binary) | Parse C or schedule external tools |
-| **TypeScript (Bun)** | C-TOPS gate orchestration, caches, worker pools, reports, cold-start harness | Read C/IR/AST or decide a rule |
-| **Zig** | `zig cc` cross-target parity builds for Linux and wasm32-WASI | Static analysis |
-| **Lean 4** | Meta-proofs of rule soundness (Datum composition, measure bounds, subset non-forgery, law mutation honesty) with explicit omission lists | Verify individual C programs |
+| **C++** | Single-pass Clang 23 extractor (`extractor/carat_extract.cpp`) emitting `carat.facts/1` | Judge rules or hold policy |
+| **Rust** | All semantic rules, datum hashing, CFG checks, driver generation (`judge/`, `carat` v0.2.0 binary) | Parse C or schedule external tools |
+| **TypeScript (Bun)** | C-TOPS gate orchestration (`tools/ctops.ts`), caches, worker pools, reports, test suites | Read C/IR/AST or decide a rule |
+| **Zig** | `zig cc` cross-target parity builds for Linux (`aarch64-linux-musl`) and `wasm32-wasi` | Static analysis |
+| **Lean 4** | Meta-proofs of rule soundness (`proofs/Proofs/*.lean`, 4 theorems + `NOT-MODELED.md`) | Verify individual C programs |
 
-### Near-term milestones
+### Milestones
 
-- **A1 (Facts):** Freeze `carat.facts/1` JSON Schema covering all 38 rules and C-TOPS metrics; build the Clang 23 C++ extractor; switch the TypeScript judge to read only facts and `cbmc --json-ui`; drop whole-project `carat check` below 250 ms.
-- **A2 (Cross-target builds):** Run the full test suite under `zig cc` for Linux and `wasm32-wasi` as gate parity layers.
-- **A3 (Lean proofs):** Prove Datum Rule composition alongside A1; once A1 locks the corrected subset facts, prove subset non-forgery over a model that includes `typedef`s, nested structs/unions, `void *`, `memcpy`, static/file-scope init, and link-by-name.
-- **A4 (Rust judge):** Replace the TypeScript judge with the native Rust `carat` binary against A1's golden test suite, removing Bun from the trusted base.
-- **B1 & B2 (Empirical validation):** Five blind forgery rounds against A1/A4 from independent model families, and porting a real 2–5 KLOC C library under `< 10%` annotation overhead and `< 1` false positive per KLOC.
+**Completed (on `main` @ `919a5b3`):**
+- **A1 (Facts) — DONE:** `carat.facts/1` JSON Schema, Clang 23 C++ extractor, facts-only judge, `cbmc --json-ui`.
+- **A2 (Cross-target parity) — DONE:** `zig cc` `aarch64-linux-musl` (Docker) + `wasm32-wasi` (`wasmtime`) parity legs in `tools/ctops.ts`.
+- **A3.1 & A3.2 (Lean 4 meta-proofs) — DONE:** All four theorems (`DatumComposition`, `MeasureUpperBounds`, `SubsetNonForgery`, `LawMutationHonesty`) verified with 0 `sorry` / 0 custom axioms + `NOT-MODELED.md` + `lean` gate layer.
+- **A4 (Rust judge cutover) — DONE:** Native Rust `carat` v0.2.0 binary (`6.5 ms` median check) replaced and deleted `tools/carat.ts`.
+
+**Next — Nix-ification & Co-Evolution with [Hedronite/pyra](https://github.com/Hedronite/pyra):**
+- **M0 (Nix-ify & External CLI):** Pin LLVM 23 + CBMC 6.11 in `flake.nix` across `aarch64-darwin` and `x86_64-linux`; parameterize compiler/plugin (`.so`/`.dylib`)/includes/roots; expose `lib.buildDatum` for external consumers; make sandbox-pure `nix flake check` green on Darwin & Linux CI; clean up remaining stale `tools/carat.ts` strings.
+- **M1 (Multi-Segment Ownership & Atomic Cost Split):** Teach `owner_of` longest-matching module stems on module boundaries (`stem` / `stem_`); split integer `atomic=N` cost + memory-order facts from blocking `sync=N` alongside existing `shared` / `atomic` concurrency tiers; prove a generic SPSC ring in `examples/`.
+- **M1.5 (`carat-ffi` / Safe Rust Emission):** Emit proof-carrying safe Rust bindings + compile-time `datum.lock` hash assertions directly from `carat.facts/1`.
+- **M4 (Two-Speed Law Mutation & RLVR Grader):** Concrete differential fuzz pass ahead of CBMC + daemonized `wasm32`/sandbox grading endpoint emitting `carat.diagnostic/1`.
+- **B1 & B2 (Empirical validation):** Five blind forgery rounds against the Rust judge/extractor, and porting a real 2–5 KLOC C library under `< 10%` annotation overhead and `< 1` false positive per KLOC.
 
 ## Future vision
 
@@ -244,9 +258,13 @@ Once the facts seam (A1) and Rust judge (A4) are in place, Carat's architecture 
 ```text
 include/      dialect header (carat.h), capabilities (carat_cap.h), structured tasks (carat_task.h)
 src/          trusted C runtime (102 non-blank lines)
+extractor/    Clang 23 C++ AST/PPCallbacks/LLVM IR extractor plugin (carat.facts/1)
+judge/        native Rust `carat` v0.2.0 judge & CBMC driver generator
+proofs/       Lean 4 (v4.36.0) meta-proofs (4 theorems) + NOT-MODELED.md
+schemas/      carat.facts/1 JSON Schema
 examples/     gated modules: ratelimit, port, str8, arena, bytebuf, histo, gate, main
-tools/        carat.ts (inspector & prover), ctops.ts (C-TOPS gate runner)
-tests/        unit tests per module + neg.test.ts fixture suite
+tools/        ctops.ts (C-TOPS gate runner)
+tests/        unit tests per module, neg.test.ts, facts_oracle.test.ts, golden snapshots
 neg/          negative fixtures: false promises, C-POIRE traps, subset escapes, forgery rounds 1–3, cost attacks
 tops/         laws.yaml, class profiles, C-TOPS protocol mirror
 poire/        C-POIRE catalog mirror
