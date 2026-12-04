@@ -3,13 +3,13 @@ title: "Carat"
 subtitle: "Datum Habitus as a dialect of C23: conventions, an inspector, and a gate"
 name: Carat
 type: foundry-doc
-status: draft-for-review
-version: 0.0.1
+status: active
+version: 0.2.0
 supersedes: "Calx counter-brief (CASE.md, 2026-11-30); Calx was the codename"
 domain: foundry
 created: "2026-12-01"
-updated: "2026-12-01"
-architecture: "decided 2026-12-01 (§17); not yet built"
+updated: "2026-12-03"
+architecture: "§17 implemented on main (919a5b3): A1/A2/A3.1/A3.2/A4 landed (Clang 23 C++ extractor, Rust carat v0.2.0 judge, Lean 4 v4.36.0 meta-proofs, Zig Linux/WASI parity)"
 owner: "Evan Pincham"
 author: "Claude Code (Opus 5.5, Halo copilot, castle), at Evan's direction"
 reviewers: ["Gemini (cross-review, by Evan's arrangement)"]
@@ -25,17 +25,17 @@ cross_refs:
 tags: [carat, c, c23, dialect, datum-habitus, inspector, cbmc, c-poire, c-tops]
 ---
 
-> **Mirror.** Copied from the Atrium vault note `foundry/Carat/Carat-v0.0.1.md`, which is the source of truth (2026-12-01). Edit the vault first, then copy here. `[[wikilinks]]` point at vault notes.
+> **Note (2026-12-03):** Dialect specification mirrors `foundry/Carat/Carat-v0.0.1.md`; §0, §17, and §18 below are updated to reflect the post-A4 implementation on `main` (`919a5b3`, `judge/` `carat` v0.2.0). `[[wikilinks]]` point at Atrium vault notes.
 
-# Carat 0.0.1
+# Carat (v0.2.0 implementation / 0.0.1 dialect spec)
 
 Carat is C23 with one header of annotations, a strict build, a set of conventions, and an inspector that measures every module's code against the promises in its header. A Carat file is still C: under any compiler other than clang the annotations vanish and the file compiles unchanged. What Carat adds is a reader for promises C already has a place for.
 
 Three parts make one tree:
 
-1. **Carat**, the dialect and its inspector (`include/carat.h`, `tools/carat.ts`). This document.
+1. **Carat**, the dialect, Clang 23 C++ extractor, and native Rust judge (`include/carat.h`, `extractor/`, `judge/`). This document.
 2. **C-POIRE 0.3**, the condition catalog: every way C goes wrong that Carat names, each bound to the detector that finds it.
-3. **C-TOPS 0.2**, the gate: thirteen layers and thirty-nine laws that turn the catalog into a pass or a refusal.
+3. **C-TOPS 0.2**, the gate: 13 active layers (plus disabled Tier 2 `fuzz`) and thirty-nine laws that turn the catalog into a pass or a refusal.
 
 *Carat* comes from the Greek *keration*, the carob seed merchants weighed gems against: a standard measure everyone already carried. A language of declared measures can weigh with seeds that already exist. The caret (`^`) under an offending token is the second reading.
 
@@ -43,19 +43,20 @@ Three parts make one tree:
 
 ## 0. Status, in one table
 
-Carat is a prototype that runs. Everything in §1 to §13 is implemented and exercised on castle unless a line says otherwise. §16 lists what is designed and not built.
+Carat runs on `main` (`919a5b3`) with the §17 five-language architecture implemented (A1, A2, A3.1, A3.2, and A4 merged). §16 lists open post-A4 items alongside the M0–M4 Nix-ification and Pyra co-evolution track.
 
-| Area | State in 0.0.1 |
+| Area | State on `main` (`919a5b3`, v0.2.0) |
 |---|---|
 | Dialect header, capabilities, structured tasks | Built. 117 + 22 + 51 non-blank lines of header, 102 of trusted runtime |
-| Inspector: costs, authority, tiers, labels, privacy, subset, C-POIRE rules | Built. `carat check`, 38 rule codes |
-| Prover: laws, invariants, totality, via CBMC | Built. `carat prove`, grades and a ledger |
-| Law mutation (spec gaps) | Built in 0.0.1. `carat spec`, a C-TOPS layer |
+| C++ Clang 23 extractor (`extractor/`) | Built (A1). Single-pass AST + `PPCallbacks` + LLVM IR plugin emitting `carat.facts/1` |
+| Native Rust judge (`judge/`, `carat` v0.2.0) | Built (A4). 38 rule codes, `6.5 ms` median `check`; `tools/carat.ts` deleted (`d54017c`) |
+| Prover: laws, invariants, totality, via CBMC | Built. `./build/carat prove` (`cbmc --json-ui`), grades and ledger |
+| Law mutation (spec gaps) | Built. `./build/carat spec` (G5 cold `spec`: 151.7 s; two-speed differential fuzzing planned) |
+| Lean 4 meta-proofs (`proofs/`) | Built (A3.1/A3.2). 4 theorems on `lean4:v4.36.0` (0 `sorry`, 0 axioms) + `NOT-MODELED.md` |
 | Datum hashing, lock and diff | Built. Hashed, **not signed** (§10.6) |
-| C-TOPS gate | Built. 13 layers, 39 laws |
+| C-TOPS gate (`tools/ctops.ts`) | Built. 13 active layers green outside Nix sandbox (incl. `lean` + Zig Linux/WASI parity); `fuzz` disabled |
 | Memory safety | Partial by design. §12 says exactly which parts |
-| Portability | macOS, Apple clang 21 only. Linux and GCC untested |
-| Architecture | Decided 2026-12-01 (§17), not yet built. Today one TypeScript file reads C, judges it and orchestrates |
+| Portability & Nix packaging | Zig `aarch64-linux-musl` + `wasm32-wasi` parity built (A2); host extractor/paths still macOS Homebrew LLVM 23 until M0 Nix-ification |
 
 ---
 
@@ -504,7 +505,7 @@ The six settling experiments from the brief remain open: scale (port a 2 to 5 KL
 
 ## 17. Architecture
 
-Decided 2026-12-01. Not yet built: every part of Carat 0.0.1 still runs as one TypeScript inspector and one TypeScript gate. This section fixes where each job goes, so the move can happen one seam at a time without changing what Carat promises.
+Decided 2026-12-01 and **implemented on `main` (`919a5b3`, A1–A4 merged)**: the Clang 23 C++ extractor (`extractor/carat_extract.cpp`), native Rust judge (`judge/`, `carat` v0.2.0), Lean 4 meta-proofs (`proofs/`), Zig Linux/WASI parity legs, and Bun C-TOPS orchestrator (`tools/ctops.ts`) are all live, and `tools/carat.ts` has been deleted.
 
 ### 17.1 One job per language
 
@@ -578,32 +579,32 @@ What Lean does not cover: whether clang and the extractor report a program faith
 
 The dialect header, the rule codes, `carat.diagnostic/1`, the ledger format, the spec cache, the C-TOPS layers and laws, and every promise in §1 to §12. The architecture changes how Carat reads and judges C, never what it requires of C.
 
-### 17.7 Proposed milestones
+### 17.7 Milestones
 
-Proposed, not sanctioned. Each states its exit bar in advance.
+A1, A2, A3.1, A3.2, and A4 are **DONE** on `main` (`919a5b3`); B1/B2 remain open alongside the Nix-ification & Pyra co-evolution track (M0–M4).
 
-| # | Milestone | Done when |
-|---|---|---|
-| A1 | Facts | `carat.facts/1` has a JSON Schema; the C++ extractor emits it for every module; the TypeScript judge reads only facts; diagnostics on every fixture and on the project match the 0.0.1 checker exactly; the gate passes with identical verdicts; no regex in the judge reads C source, IR or AST dumps; CBMC output is read as JSON |
-| A2 | Builds | the test suite passes under `zig cc` for Linux (run in a container) and for wasm32-wasi (run in a WebAssembly runtime), as gate parity runs |
-| A3 | Proofs | theorems 1 and 3 check in Lean 4 with a stated "not modeled" list each; the gate runs the Lean build as a layer |
-| A4 | Judge | a Rust `carat` binary reproduces A1's diagnostics and drivers exactly; the TypeScript judge is deleted; theorems 2 and 4 check |
-| B1 | Forgery | five blind attack rounds against A1's checker; no new root cause in the last two |
-| B2 | Scale | a 2 to 5 KLOC C library ported; annotations under 10% of lines, under one false positive per KLOC, `total` proven on every parser |
+| # | Milestone | Status | Done when |
+|---|---|---|---|
+| A1 | Facts | **DONE** | `carat.facts/1` JSON Schema; Clang 23 C++ extractor; facts-only judge; `cbmc --json-ui` |
+| A2 | Builds | **DONE** | Test suite passes under `zig cc` for Linux (`aarch64-linux-musl` container) and `wasm32-wasi` (`wasmtime`) |
+| A3 | Proofs | **DONE** | All 4 theorems (`DatumComposition`, `MeasureUpperBounds`, `SubsetNonForgery`, `LawMutationHonesty`) check in Lean 4 (`v4.36.0`) with `NOT-MODELED.md` and `lean` gate layer |
+| A4 | Judge | **DONE** | Rust `carat` v0.2.0 binary (`judge/`) reproduces A1 diagnostics/drivers (`6.5 ms` median); `tools/carat.ts` deleted (`d54017c`) |
+| B1 | Forgery | Open | Five blind attack rounds against the extractor + Rust judge; no new root cause in the last two |
+| B2 | Scale | Open | A 2 to 5 KLOC C library ported; annotations under 10% of lines, under one false positive per KLOC, `total` proven on every parser |
 
 ## 18. Command reference
 
 ```sh
-bun tools/carat.ts check [files...] [--json]   # every rule; carat.diagnostic/1 lines with --json
-bun tools/carat.ts bounds <fn> [files...]       # declared against measured, with derivation
-bun tools/carat.ts prove [modules...] [--stale] # CBMC; writes evidence/ledger.json
-bun tools/carat.ts spec <batch.json>            # law mutation; one verdict per line
-bun tools/carat.ts datum items|hash|lock|diff [headers...]
+./build/carat check [files...] [--json]   # every rule; carat.diagnostic/1 lines with --json
+./build/carat bounds <fn> [files...]       # declared against measured, with derivation
+./build/carat prove [modules...] [--stale] # CBMC; writes evidence/ledger.json
+./build/carat spec <batch.json>            # law mutation; one verdict per line
+./build/carat datum items|hash|lock|diff [headers...]
 bun tools/ctops.ts gate [--max-tier N] [--json] [--fail-fast]
-bun tools/ctops.ts baseline                     # c-tops-baseline.json for ratchet mode
-make | make wasm | make gate | make check | make prove
-bun test                                        # fixtures: false promises, forgeries, C-POIRE, subset
-bun cold/run.ts [model ...]                     # the cold-start suite
+bun tools/ctops.ts baseline                # c-tops-baseline.json for ratchet mode
+make | make extractor | make wasm | make gate | make check | make prove
+bun test                                   # fixtures: false promises, forgeries, C-POIRE, subset, facts oracle
+bun cold/run.ts [model ...]                # the cold-start suite
 ```
 
 A diagnostic in JSON form:
