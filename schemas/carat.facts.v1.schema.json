@@ -56,6 +56,7 @@
           "fn_refs",
           "indirect_calls",
           "atomics",
+          "atomic_ops",
           "trap_sites",
           "variable_copies",
           "inline_asm",
@@ -117,6 +118,19 @@
           "fn_refs": { "type": "array", "items": { "type": "string" } },
           "indirect_calls": { "type": "integer", "minimum": 0 },
           "atomics": { "type": "integer", "minimum": 0 },
+          "atomic_ops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["op", "ordering", "failure_ordering"],
+              "additionalProperties": false,
+              "properties": {
+                "op": { "enum": ["load", "store", "rmw", "cmpxchg", "fence"] },
+                "ordering": { "enum": ["monotonic", "acquire", "release", "acq_rel", "seq_cst"] },
+                "failure_ordering": { "enum": ["monotonic", "acquire", "seq_cst", null] }
+              }
+            }
+          },
           "trap_sites": { "type": "integer", "minimum": 0 },
           "variable_copies": { "type": "integer", "minimum": 0 },
           "inline_asm": { "type": "integer", "minimum": 0 },

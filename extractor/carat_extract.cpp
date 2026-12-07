@@ -89,6 +89,12 @@ struct ParamFact {
   std::string array_len;
 };
 
+struct AtomicOpFact {
+  std::string op;
+  std::string ordering;
+  bool has_failure = false;
+  std::string failure_ordering;
+};
 struct FnFact {
   std::string name;
   std::string key;
@@ -101,6 +107,7 @@ struct FnFact {
   std::vector<CallSiteFact> ast_calls;
   std::set<std::string> ir_calls;
   std::set<std::string> fn_refs;
+  std::vector<AtomicOpFact> atomic_ops;
   unsigned indirect_calls = 0;
   unsigned atomics = 0;
   unsigned trap_sites = 0;
@@ -379,6 +386,29 @@ static bool is_project_file(const std::string &f) {
   return !f.empty() && f[0] != '/';
 }
 
+// LLVM atomic orderings, spelled the way the facts schema spells them. The
+// mapping is total: Unordered and Monotonic both mean "monotonic" to C.
+static std::string ordering_name(llvm::AtomicOrdering o) {
+  switch (o) {
+  case llvm::AtomicOrdering::Unordered:
+  case llvm::AtomicOrdering::Monotonic:
+    return "monotonic";
+  case llvm::AtomicOrdering::Acquire:
+    return "acquire";
+  case llvm::AtomicOrdering::Release:
+    return "release";
+  case llvm::AtomicOrdering::AcquireRelease:
+    return "acq_rel";
+  case llvm::AtomicOrdering::SequentiallyConsistent:
+    return "seq_cst";
+  case llvm::AtomicOrdering::NotAtomic:
+    break;
+  }
+  // NotAtomic never reaches an atomic instruction; the fallback keeps the
+  // enum total without inventing a sixth spelling.
+  return "monotonic";
+}
+
 static std::string module_name_of(const std::string &file) {
   std::string base = fs::path(file).filename().string();
   if (base.size() > 2 && (base.substr(base.size() - 2) == ".c" || base.substr(base.size() - 2) == ".h"))
@@ -588,6 +618,16 @@ static void write_facts_json() {
     fo["fn_refs"] = std::move(refs);
     fo["indirect_calls"] = static_cast<int64_t>(f.indirect_calls);
     fo["atomics"] = static_cast<int64_t>(f.atomics);
+    llvm::json::Array atomic_ops;
+    for (const auto &a : f.atomic_ops) {
+      llvm::json::Object ao;
+      ao["op"] = a.op;
+      ao["ordering"] = a.ordering;
+      if (a.has_failure) ao["failure_ordering"] = a.failure_ordering;
+      else ao["failure_ordering"] = nullptr;
+      atomic_ops.push_back(std::move(ao));
+    }
+    fo["atomic_ops"] = std::move(atomic_ops);
     fo["trap_sites"] = static_cast<int64_t>(f.trap_sites);
     fo["variable_copies"] = static_cast<int64_t>(f.variable_copies);
     fo["inline_asm"] = static_cast<int64_t>(f.inline_asm);
@@ -1868,13 +1908,42 @@ struct CaratIRPass : public llvm::PassInfoMixin<CaratIRPass> {
           if (const auto *AI = llvm::dyn_cast<llvm::AllocaInst>(&I)) {
             if (!AI->isStaticAlloca()) ff.dyn_stack_allocs++;
           }
-          if (llvm::isa<llvm::AtomicRMWInst>(&I) || llvm::isa<llvm::AtomicCmpXchgInst>(&I) ||
-              llvm::isa<llvm::FenceInst>(&I)) {
+          if (const auto *RMW = llvm::dyn_cast<llvm::AtomicRMWInst>(&I)) {
+            AtomicOpFact a;
+            a.op = "rmw";
+            a.ordering = ordering_name(RMW->getOrdering());
+            ff.atomic_ops.push_back(std::move(a));
+            ff.atomics++;
+          } else if (const auto *CX = llvm::dyn_cast<llvm::AtomicCmpXchgInst>(&I)) {
+            AtomicOpFact a;
+            a.op = "cmpxchg";
+            a.ordering = ordering_name(CX->getSuccessOrdering());
+            a.has_failure = true;
+            a.failure_ordering = ordering_name(CX->getFailureOrdering());
+            ff.atomic_ops.push_back(std::move(a));
+            ff.atomics++;
+          } else if (const auto *FI = llvm::dyn_cast<llvm::FenceInst>(&I)) {
+            AtomicOpFact a;
+            a.op = "fence";
+            a.ordering = ordering_name(FI->getOrdering());
+            ff.atomic_ops.push_back(std::move(a));
             ff.atomics++;
           } else if (const auto *LI = llvm::dyn_cast<llvm::LoadInst>(&I)) {
-            if (LI->isAtomic()) ff.atomics++;
+            if (LI->isAtomic()) {
+              AtomicOpFact a;
+              a.op = "load";
+              a.ordering = ordering_name(LI->getOrdering());
+              ff.atomic_ops.push_back(std::move(a));
+              ff.atomics++;
+            }
           } else if (const auto *SI = llvm::dyn_cast<llvm::StoreInst>(&I)) {
-            if (SI->isAtomic()) ff.atomics++;
+            if (SI->isAtomic()) {
+              AtomicOpFact a;
+              a.op = "store";
+              a.ordering = ordering_name(SI->getOrdering());
+              ff.atomic_ops.push_back(std::move(a));
+              ff.atomics++;
+            }
           }
 
           if (const auto *CB = llvm::dyn_cast<llvm::CallBase>(&I)) {

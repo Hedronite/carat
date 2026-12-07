@@ -36,7 +36,7 @@ impl Tier {
     }
 }
 
-pub const COST_KINDS: [&str; 6] = ["copy", "alloc", "rc", "guard", "dispatch", "sync"];
+pub const COST_KINDS: [&str; 7] = ["copy", "alloc", "rc", "guard", "dispatch", "sync", "atomic"];
 
 #[derive(Debug, Clone, Default)]
 pub struct LibcEntry {
@@ -82,6 +82,10 @@ pub fn libc_lookup(name: &str) -> Option<LibcEntry> {
         | "__sprintf_chk" | "__builtin___snprintf_chk" | "__builtin___sprintf_chk"
         | "__builtin_object_size" | "__strlen_chk" | "pthread_mutex_init" | "pthread_mutex_destroy"
         | "pthread_cond_init" | "pthread_cond_destroy" => {}
+        // Compiler builtins for <stdatomic.h>: the IR carries the atomic
+        // instruction itself (and its ordering), so the call costs nothing
+        // extra and must never be read as a foreign function.
+        "__atomic_thread_fence" | "__atomic_signal_fence" | "__c11_atomic_thread_fence" => {}
         "qsort" | "bsearch" => e.dispatch = Some(1),
         "pthread_mutex_lock"
         | "pthread_mutex_unlock"
@@ -276,7 +280,7 @@ pub fn facts_to_module(doc: FactsDoc) -> Module {
 
 #[derive(Debug, Clone)]
 pub struct Measure {
-    pub cost: [u64; 6],
+    pub cost: [u64; 7],
     pub uses: Vec<String>,
     pub tier: Tier,
     pub bounded: bool,
@@ -292,7 +296,7 @@ pub struct Measure {
 impl Measure {
     pub fn fresh() -> Self {
         Self {
-            cost: [0; 6],
+            cost: [0; 7],
             uses: Vec::new(),
             tier: Tier::Sequential,
             bounded: true,
@@ -328,7 +332,7 @@ impl Measure {
     }
 
     pub fn merge(&mut self, other: &Measure) {
-        for i in 0..6 {
+        for i in 0..7 {
             self.cost[i] = (self.cost[i] + other.cost[i]).min(INF);
         }
         for u in &other.uses {
@@ -393,8 +397,20 @@ impl Program {
                 .unwrap_or(if is_cap || k == "rc" { 0 } else { INF });
             m.set_cost(k, v);
         }
+        m.tier = f
+            .ann_value("carat:lib:")
+            .and_then(Tier::parse)
+            .or_else(|| f.ann_value("carat:concurrency:").and_then(Tier::parse))
+            .unwrap_or(if is_cap { Tier::Sequential } else { Tier::Tasks });
         if f.has("carat:total") && !dc.iter().any(|(ek, _)| *ek == "guard") {
             m.set_cost("guard", 0);
+        }
+        // A callee below Tier::Atomic cannot perform an atomic operation, so
+        // its datum guarantees atomic=0 the way CARAT_TOTAL guarantees
+        // guard=0. A callee at Tier::Atomic without an explicit `atomic=`
+        // keeps the unbounded default: that ceiling is its call to make.
+        if m.tier < Tier::Atomic && !dc.iter().any(|(ek, _)| *ek == "atomic") {
+            m.set_cost("atomic", 0);
         }
         if let Some(cap) = f.ann_value("carat:capability:") {
             if cap == "grant" {
@@ -410,11 +426,6 @@ impl Program {
         for u in f.declared_uses() {
             m.add_use(u);
         }
-        m.tier = f
-            .ann_value("carat:lib:")
-            .and_then(Tier::parse)
-            .or_else(|| f.ann_value("carat:concurrency:").and_then(Tier::parse))
-            .unwrap_or(if is_cap { Tier::Sequential } else { Tier::Tasks });
         m.bounded = f.has("carat:stack:bounded") || f.boundary();
         for &k in &COST_KINDS {
             let v = m.cost_of(k);
@@ -460,10 +471,10 @@ impl Program {
             ));
         }
         if f.atomics > 0 {
-            m.add_cost("sync", f.atomics);
+            m.add_cost("atomic", f.atomics);
             m.tier = Tier::Atomic;
             m.derivation.push(site(
-                "sync",
+                "atomic",
                 format!("{} atomic op(s) in {}", f.atomics, f.name),
             ));
         }
@@ -694,3 +705,135 @@ pub fn format_bound(n: u64) -> String {
 }
 
 pub fn _unused_guard_set(_s: &HashSet<String>) {}
+
+#[cfg(test)]
+mod tests {
+    use super::{FactsDoc, Fn, Measure, Program, Tier, COST_KINDS};
+    use crate::facts::{AtomicOpFact, FnFact};
+
+    fn fn_with(name: &str, ann: &[&str], atomics: u64) -> Fn {
+        Fn {
+            key: format!("FunctionDecl:{name}"),
+            name: name.to_string(),
+            module: "foo".to_string(),
+            file: "foo.c".to_string(),
+            internal: false,
+            ann: ann.iter().map(|s| s.to_string()).collect(),
+            calls: Vec::new(),
+            refs: Vec::new(),
+            indirect: 0,
+            atomics,
+            guards: 0,
+            bulk: 0,
+            asm: 0,
+            dyn_stack: 0,
+        }
+    }
+
+    fn program(fns: Vec<Fn>) -> Program {
+        // datum_of only reads Fn, so an empty module list is enough here.
+        let _ = fns;
+        Program::new(Vec::new())
+    }
+
+    #[test]
+    fn atomic_is_a_cost_kind_of_its_own() {
+        assert_eq!(COST_KINDS.len(), 7);
+        assert_eq!(COST_KINDS[5], "sync");
+        assert_eq!(COST_KINDS[6], "atomic");
+        let m = Measure::fresh();
+        assert_eq!(m.cost.len(), 7);
+        assert_eq!(m.cost_of("atomic"), 0);
+        assert_eq!(m.cost_of("sync"), 0);
+    }
+
+    #[test]
+    fn atomic_ops_are_additive_on_their_own_axis() {
+        let mut m = Measure::fresh();
+        m.add_cost("atomic", 2);
+        m.add_cost("sync", 1);
+        assert_eq!(m.cost_of("atomic"), 2);
+        assert_eq!(m.cost_of("sync"), 1);
+        let mut other = Measure::fresh();
+        other.add_cost("atomic", 3);
+        m.merge(&other);
+        assert_eq!(m.cost_of("atomic"), 5);
+        assert_eq!(m.cost_of("sync"), 1);
+    }
+
+    #[test]
+    fn a_sequential_datum_implies_atomic_zero() {
+        let p = program(Vec::new());
+        let f = fn_with(
+            "foo_read",
+            &["carat:cost:alloc=0,copy=0,dispatch=0,sync=0", "carat:concurrency:sequential"],
+            0,
+        );
+        let d = p.datum_of(&f);
+        assert_eq!(d.cost_of("atomic"), 0);
+        assert_eq!(d.tier, Tier::Sequential);
+    }
+
+    #[test]
+    fn a_tasks_datum_implies_atomic_zero() {
+        let p = program(Vec::new());
+        let f = fn_with("foo_read", &["carat:cost:alloc=0,copy=0,dispatch=0,sync=0"], 0);
+        let d = p.datum_of(&f);
+        // Default tier is tasks, which is still below atomic.
+        assert_eq!(d.tier, Tier::Tasks);
+        assert_eq!(d.cost_of("atomic"), 0);
+    }
+
+    #[test]
+    fn an_atomic_datum_without_a_ceiling_stays_unbounded() {
+        let p = program(Vec::new());
+        let f = fn_with("foo_publish", &["carat:concurrency:atomic"], 1);
+        let d = p.datum_of(&f);
+        assert_eq!(d.tier, Tier::Atomic);
+        assert_eq!(d.cost_of("atomic"), super::INF);
+    }
+
+    #[test]
+    fn an_explicit_atomic_ceiling_wins_over_the_implication() {
+        let p = program(Vec::new());
+        let f = fn_with(
+            "foo_publish",
+            &["carat:cost:atomic=2", "carat:concurrency:sequential"],
+            1,
+        );
+        let d = p.datum_of(&f);
+        assert_eq!(d.cost_of("atomic"), 2);
+    }
+
+    #[test]
+    fn a_total_datum_still_implies_guard_zero() {
+        let p = program(Vec::new());
+        let f = fn_with("foo_read", &["carat:total", "carat:concurrency:sequential"], 0);
+        let d = p.datum_of(&f);
+        assert_eq!(d.cost_of("guard"), 0);
+        assert_eq!(d.cost_of("atomic"), 0);
+    }
+
+    #[test]
+    fn atomic_op_facts_round_trip_through_serde() {
+        let json = r#"{"op":"cmpxchg","ordering":"acq_rel","failure_ordering":"acquire"}"#;
+        let op: AtomicOpFact = serde_json::from_str(json).unwrap();
+        assert_eq!(op.op, "cmpxchg");
+        assert_eq!(op.ordering, "acq_rel");
+        assert_eq!(op.failure_ordering.as_deref(), Some("acquire"));
+        let plain: AtomicOpFact =
+            serde_json::from_str(r#"{"op":"load","ordering":"acquire","failure_ordering":null}"#).unwrap();
+        assert_eq!(plain.failure_ordering, None);
+        // A function fact without atomic_ops (an old facts file) still loads.
+        let fact: FnFact = serde_json::from_str(
+            r#"{"name":"f","key":"FunctionDecl:f","linkage":"external","defined":true,"file":"f.c",
+                "annotations":[],"return_type":{"written":"void","canonical":"void"},
+                "params":[],"calls":[],"fn_refs":[],"indirect_calls":0,"atomics":0,
+                "trap_sites":0,"variable_copies":0,"inline_asm":0,"dyn_stack_allocs":0,
+                "complexity":1,"body_range":null}"#,
+        )
+        .unwrap();
+        assert!(fact.atomic_ops.is_empty());
+        let _ = std::mem::size_of::<FactsDoc>();
+    }
+}

@@ -104,6 +104,38 @@ test("cost model catches fortified variable-length memcpy, hidden fn-ptr tables,
   expect(diags.some((d) => d.fn === "cost_qsort_dispatch" && d.code === "CARAT-STACK-001")).toBe(true);
 });
 
+test("atomic ops are charged to atomic=, never to sync=", () => {
+  const { diags } = run(["neg/atomic.c", "neg/atomic_peer.c"]);
+  // Over the ceiling: named atomic, and never reported as sync.
+  const over = diags.filter((d) => d.fn === "atomic_over" && d.code === "CARAT-COST-001");
+  expect(over.some((d) => /atomic=1 exceeded: measured 2/.test(d.message))).toBe(true);
+  expect(over.some((d) => /sync=/.test(d.message))).toBe(false);
+  // Within the ceiling: nothing at all, even though the function stores atomically.
+  expect(diags.filter((d) => d.severity === "error" && d.fn === "atomic_one")).toEqual([]);
+  expect(diags.filter((d) => d.severity === "error" && d.fn === "atomic_load")).toEqual([]);
+  expect(diags.filter((d) => d.severity === "error" && d.fn === "atomic_cas")).toEqual([]);
+  // Over-budgeted ceiling is slack, on atomic.
+  expect(
+    diags.some((d) => d.fn === "atomic_slack" && d.code === "CARAT-SLACK-001" && /atomic=3, measured 1/.test(d.message)),
+  ).toBe(true);
+});
+
+test("a blocking call is charged to sync= and leaves atomic= untouched", () => {
+  const { diags } = run(["neg/atomic.c", "neg/atomic_peer.c"]);
+  const mutex = diags.filter((d) => d.fn === "atomic_mutex_take" && d.code === "CARAT-COST-001");
+  expect(mutex.some((d) => /sync=0 exceeded/.test(d.message) && /pthread_mutex_lock/.test(d.message))).toBe(true);
+  expect(mutex.some((d) => /atomic=/.test(d.message))).toBe(false);
+});
+
+test("a sequential callee datum implies atomic=0; an atomic callee without a ceiling does not", () => {
+  const { diags } = run(["neg/atomic.c", "neg/atomic_peer.c"]);
+  // The caller declares atomic=0 and calls a sequential datum: clean.
+  expect(diags.filter((d) => d.severity === "error" && d.fn === "atomic_calls_seq")).toEqual([]);
+  // The same caller calls an atomic datum that never declared atomic=: unbounded.
+  const hot = diags.filter((d) => d.fn === "atomic_calls_hot" && d.code === "CARAT-COST-001");
+  expect(hot.some((d) => /atomic=0 exceeded: measured unbounded/.test(d.message))).toBe(true);
+});
+
 test("datum hash tracks macros, floors with static_assert, used/referenced vars, and stays stable on append", () => {
   const dir = `${import.meta.dir}/../build/test_datum_hash`;
   rmSync(dir, { recursive: true, force: true });
