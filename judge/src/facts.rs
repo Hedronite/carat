@@ -12,9 +12,13 @@ pub const GUARDS: &[&str] = &[
     "-fsanitize-trap=all",
 ];
 #[cfg(target_os = "linux")]
-pub const LINUX_POSIX: &[&str] = &["-D_POSIX_C_SOURCE=200809L"];
+pub const LINUX_POSIX: &[&str] = &["-D_DEFAULT_SOURCE"];
 #[cfg(not(target_os = "linux"))]
 pub const LINUX_POSIX: &[&str] = &[];
+#[cfg(target_os = "macos")]
+pub const DARWIN_FORTIFY: &[&str] = &["-D_FORTIFY_SOURCE=0"];
+#[cfg(not(target_os = "macos"))]
+pub const DARWIN_FORTIFY: &[&str] = &[];
 
 pub const WARN_NO_WERROR: &[&str] = &[
     "-Wall",
@@ -379,6 +383,7 @@ pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
     let mut cmd = Command::new(&cfg.analysis_cc);
     cmd.arg(STD).args(cfg.include_args());
     cmd.args(LINUX_POSIX);
+    cmd.args(DARWIN_FORTIFY);
     if is_header {
         cmd.args([
             "-x",

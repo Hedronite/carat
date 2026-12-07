@@ -200,7 +200,7 @@
         "code": "CARAT-FFI-001",
         "module": "neg",
         "fn": "neg_foreign",
-        "message": "__strlcpy_chk has no datum (no entry in the libc types table)",
+        "message": "strlcpy has no datum (no entry in the libc types table)",
         "patch": "add the function to the foreign datum table, or wrap it in a capability",
         "severity": "error"
       },
@@ -530,7 +530,7 @@
         "code": "CARAT-BAN-001",
         "module": "poire",
         "fn": "poire_strcpy",
-        "message": "banned: __strcpy_chk() in poire_strcpy; use memcpy with a known length, or str8",
+        "message": "banned: strcpy() in poire_strcpy; use memcpy with a known length, or str8",
         "patch": "memcpy with a known length, or str8",
         "severity": "error"
       },
