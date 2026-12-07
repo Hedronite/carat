@@ -31,7 +31,7 @@ jobs:
             nix path-info -r "$check" | grep -i bun
             exit 1
           fi
-          drv=$(nix path-info -d "$check")
+          drv=$(nix path-info --derivation "$check")
           if nix path-info -r "$drv" | grep -qi '/bun'; then
             echo "bun found in derivation input closure"
             nix path-info -r "$drv" | grep -i bun
