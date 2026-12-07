@@ -174,6 +174,7 @@
             export CARAT_ANALYSIS_PIN="$(${llvm.clang}/bin/clang --version | head -n1)"
             export CARAT_SKIP_DOCKER_PARITY=1
             export CARAT_SKIP_LEAN=1
+            export CARAT_NO_FACTS_CACHE=1
           '';
           sandboxWork = ''
             WORK="$TMPDIR/work"
