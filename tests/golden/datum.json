@@ -544,6 +544,81 @@
       }
     ]
   },
+  "examples/spsc_ring.h": {
+    "hash": "c56c58b69c49224e",
+    "items": [
+      {
+        "hash": "b340db2a4cc4902a",
+        "file": "examples/spsc_ring.h",
+        "key": "FunctionDecl:law_empty_pop_refuses"
+      },
+      {
+        "hash": "6171bd841b4f5bb2",
+        "file": "examples/spsc_ring.h",
+        "key": "FunctionDecl:law_full_push_refuses"
+      },
+      {
+        "hash": "b944060c3c7097d5",
+        "file": "examples/spsc_ring.h",
+        "key": "FunctionDecl:law_push_pop_restores_len"
+      },
+      {
+        "hash": "c11f74c024d031b0",
+        "file": "examples/spsc_ring.h",
+        "key": "FunctionDecl:law_push_then_pop_is_fifo"
+      },
+      {
+        "hash": "3d681eff560aced3",
+        "file": "examples/spsc_ring.h",
+        "key": "FunctionDecl:spsc_ring_init"
+      },
+      {
+        "hash": "48942a523d8f9914",
+        "file": "examples/spsc_ring.h",
+        "key": "FunctionDecl:spsc_ring_invariant"
+      },
+      {
+        "hash": "8947565f82441f27",
+        "file": "examples/spsc_ring.h",
+        "key": "FunctionDecl:spsc_ring_len"
+      },
+      {
+        "hash": "7d363cd3bc608db7",
+        "file": "examples/spsc_ring.h",
+        "key": "FunctionDecl:spsc_ring_pop"
+      },
+      {
+        "hash": "e2c3588290e3b2b9",
+        "file": "examples/spsc_ring.h",
+        "key": "FunctionDecl:spsc_ring_push"
+      },
+      {
+        "hash": "4b2623668a5f24f1",
+        "file": "examples/spsc_ring.h",
+        "key": "Macro:SPSC_RING_CAP"
+      },
+      {
+        "hash": "70103d791e572d38",
+        "file": "examples/spsc_ring.h",
+        "key": "Macro:SPSC_RING_MASK"
+      },
+      {
+        "hash": "8c206edb233bf174",
+        "file": "examples/spsc_ring.h",
+        "key": "RecordDecl:#0"
+      },
+      {
+        "hash": "98b91efd8e74096a",
+        "file": "examples/spsc_ring.h",
+        "key": "StaticAssertDecl:evidence_floor"
+      },
+      {
+        "hash": "fa2fa5f98840af12",
+        "file": "examples/spsc_ring.h",
+        "key": "TypedefDecl:spsc_ring_t"
+      }
+    ]
+  },
   "neg/cost.h": {
     "hash": "20977661a62c38b6",
     "items": [
