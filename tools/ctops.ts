@@ -328,14 +328,14 @@ async function mutation() {
   const testObj = new Map<string, string>();
   for (const f of prodFiles) {
     const o = `${objDir}/${basename(f, ".c")}.o`;
-    const b = sh(["clang", STD, ...INC, ...mutFlags, "-c", f, "-o", o]);
+    const b = sh([gateCc(), STD, ...INC, ...extraCflags(), ...mutFlags, "-c", f, "-o", o]);
     if (b.code !== 0) return { outcome: "fail" as Outcome, detail: `${f}: object build failed for mutation` };
     modObj.set(f, o);
   }
   for (const m of modules) {
     if (!existsSync(testOf(m))) continue;
     const o = `${objDir}/${m.name}_test.o`;
-    const b = sh(["clang", STD, ...TEST_WARN, ...INC, "-O0", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-c", testOf(m), "-o", o]);
+    const b = sh([gateCc(), STD, ...TEST_WARN, ...INC, ...extraCflags(), "-O0", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-c", testOf(m), "-o", o]);
     if (b.code !== 0) return { outcome: "fail" as Outcome, detail: `${m.name}: test object build failed for mutation` };
     testObj.set(m.name, o);
   }
@@ -355,7 +355,7 @@ async function mutation() {
     mkdirSync(base, { recursive: true });
     // the unmutated binary must pass before (and after) the mutants
     const allObjs = prodFiles.map((f) => modObj.get(f)!);
-    const ub = sh(["clang", ...mutFlags, testObj.get(m.name)!, ...allObjs, "-o", `${base}/unmutated`, "-lpthread"]);
+    const ub = sh([gateCc(), ...mutFlags, testObj.get(m.name)!, ...allObjs, "-o", `${base}/unmutated`, "-lpthread"]);
     if (ub.code !== 0 || sh([`${base}/unmutated`], { timeout: 60000 }).code !== 0)
       return { outcome: "fail" as Outcome, detail: `${m.name}: the unmutated test does not pass under the guards` };
     const otherObjs = prodFiles.filter((f) => f !== m.file).map((f) => modObj.get(f)!);
@@ -370,7 +370,7 @@ async function mutation() {
         mkdirSync(dir, { recursive: true });
         const mf = `${dir}/${basename(m.file)}`;
         writeFileSync(mf, lines.join("\n"));
-        const b = await shAsync(["clang", STD, ...INC, ...mutFlags, mf, testObj.get(m.name)!, ...otherObjs, "-o", `${dir}/t`, "-lpthread"]);
+        const b = await shAsync([gateCc(), STD, ...INC, ...extraCflags(), ...mutFlags, mf, testObj.get(m.name)!, ...otherObjs, "-o", `${dir}/t`, "-lpthread"]);
         if (b.code !== 0) { results.push({ ...mu, status: "not-viable" }); return; }
         const r = await shAsync([`${dir}/t`], 2500);
         results.push({ ...mu, status: r.code === 0 ? "survived" : "killed" });
@@ -480,8 +480,8 @@ async function spec() {
 async function memory() {
   const found: string[] = [];
   for (const f of prodFiles) {
-    const r = sh([gateCc(), "--analyze", STD, ...extraCflags(), ...INC, "-Xanalyzer", "-analyzer-output=text", f, "-o", "/dev/null"]);
-    for (const w of r.err.split("\n").filter((l) => /warning:/.test(l) && !/argument unused during compilation/.test(l))) {
+    const r = sh([gateCc(), "-Qunused-arguments", "--analyze", STD, ...extraCflags(), ...INC, "-Xanalyzer", "-analyzer-output=text", f, "-o", "/dev/null"]);
+    for (const w of r.err.split("\n").filter((l) => /warning:/.test(l) && !/argument unused during compilation/.test(l) && !/'linker' input unused/.test(l))) {
       found.push(w.trim());
       S.memFindings.push({ checker: w.match(/\[([\w.]+)\]\s*$/)?.[1] ?? "unknown", text: w.trim() });
     }
