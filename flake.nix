@@ -232,7 +232,7 @@
               runHook preBuild
               ${s.sandboxWork}
               ${s.gateEnv}
-              ${s.pkgs.bun}/bin/bun test
+              ${s.pkgs.bun}/bin/bun test --concurrency 1
               runHook postBuild
             '';
             installPhase = ''
