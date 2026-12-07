@@ -131,3 +131,130 @@ test("datum hash tracks macros, floors with static_assert, used/referenced vars,
   writeFileSync(`${dir}/a2.h`, `#ifndef A_H\n#define A_H\n#include "carat.h"\n/* comment */\nint a_one(int x);\nint a_two(int x);\n#endif\n`);
   expect(itemsOf(`${dir}/a1.h`)["FunctionDecl:a_one"]).toBe(itemsOf(`${dir}/a2.h`)["FunctionDecl:a_one"]);
 });
+
+// ---- Longest-stem module ownership (underscored stems) ----
+// Fixtures live in a temp dir so neg/ goldens stay exactly as they were.
+const namedDir = `${import.meta.dir}/../build/test_named_stems`;
+
+const writeNamedStems = () => {
+  rmSync(namedDir, { recursive: true, force: true });
+  mkdirSync(namedDir, { recursive: true });
+  writeFileSync(
+    `${namedDir}/foo_bar.h`,
+    `#ifndef FOO_BAR_H
+#define FOO_BAR_H
+#include "carat.h"
+/* An underscored stem: the module is "foo_bar", not "foo". */
+typedef struct {
+  uint32_t _priv;
+} foo_bar_t;
+uint32_t foo_bar_get(const foo_bar_t *s) CARAT_OBSERVER CARAT_TOTAL;
+void foo_bar_set(foo_bar_t *s, uint32_t v) CARAT_TOTAL
+    CARAT_COST("alloc=0,copy=0,dispatch=0,sync=0") CARAT_CONCURRENCY("sequential");
+#endif
+`,
+  );
+  writeFileSync(
+    `${namedDir}/foo_bar.c`,
+    `#include "foo_bar.h"
+uint32_t foo_bar_get(const foo_bar_t *s) { return s->_priv; }
+void foo_bar_set(foo_bar_t *s, uint32_t v) { s->_priv = v; }
+`,
+  );
+  writeFileSync(
+    `${namedDir}/foo_barbaz.h`,
+    `#ifndef FOO_BARBAZ_H
+#define FOO_BARBAZ_H
+#include "carat.h"
+/* A sibling whose stem extends "foo_bar" but is not inside it. */
+void foo_barbaz_touch(void *p);
+#endif
+`,
+  );
+  writeFileSync(
+    `${namedDir}/foo_barbaz.c`,
+    `#include "foo_bar.h"
+#include "foo_barbaz.h"
+uint32_t foo_bar_get(const foo_bar_t *s);
+void foo_barbaz_touch(void *p) {
+  foo_bar_t *s = p;
+  (void)s->_priv;
+}
+`,
+  );
+};
+
+const runNamed = (files: string[]) => {
+  const p = Bun.spawnSync([CARAT_BIN, "check", "--json", "-I", ".", ...files], { cwd: namedDir });
+  return {
+    code: p.exitCode,
+    diags: p.stdout
+      .toString()
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l)),
+  };
+};
+
+test("an underscored stem owns its own private field and public surface", () => {
+  writeNamedStems();
+  const { code, diags } = runNamed(["foo_bar.c"]);
+  expect(diags.filter((d) => d.severity === "error")).toEqual([]);
+  expect(code).toBe(0);
+});
+
+test("an underscored stem still owns its surface when a longer sibling is loaded", () => {
+  writeNamedStems();
+  const { diags } = runNamed(["foo_bar.c", "foo_barbaz.c"]);
+  const errors = diags.filter((d) => d.severity === "error");
+  // foo_barbaz is a different module, so its touches are still forgeries.
+  expect(errors.map((d) => d.code).sort()).toEqual([
+    "CARAT-LINK-002",
+    "CARAT-PRIV-001",
+    "CARAT-PRIV-004",
+  ]);
+  // ... and the private field is attributed to foo_bar, not foo.
+  const priv = errors.find((d) => d.code === "CARAT-PRIV-001");
+  expect(priv.message).toContain("belongs to foo_bar");
+  expect(priv.patch).toBe("call foo_bar's observer instead");
+});
+
+test("a non-boundary sibling cannot borrow an underscored stem's surface", () => {
+  writeNamedStems();
+  const { diags } = runNamed(["foo_bar.c", "foo_barbaz.c"]);
+  const link = diags.find((d) => d.code === "CARAT-LINK-002");
+  // The suggestion names foo_bar's datum, never foo's.
+  expect(link.fn).toBe("foo_bar_get");
+  expect(link.patch).toBe("include foo_bar's datum instead");
+});
+
+test("a single-file check on a caller still resolves the stem its header brought in", () => {
+  writeNamedStems();
+  const { code, diags } = runNamed(["foo_barbaz.c"]);
+  const errors = diags.filter((d) => d.severity === "error");
+  expect(code).toBe(1);
+  expect(errors.some((d) => d.code === "CARAT-PRIV-001" && d.message.includes("foo_bar_t"))).toBe(true);
+  const link = errors.find((d) => d.code === "CARAT-LINK-002");
+  expect(link.patch).toBe("include foo_bar's datum instead");
+  expect(errors.some((d) => d.code === "CARAT-PRIV-001" && /belongs to foo\b/.test(d.message))).toBe(false);
+});
+
+test("a stem that merely shares a prefix is not a module boundary", () => {
+  writeNamedStems();
+  // "foo_barbaz2_own" starts with "foo_bar" as raw text, but not at a module
+  // boundary. Declared from an unrelated module it must NOT be attributed to
+  // foo_bar: with foo_bar loaded the strict rule falls back to "foo".
+  writeFileSync(
+    `${namedDir}/foo_zzz.c`,
+    `#include "carat.h"
+uint32_t foo_barbaz2_own(uint32_t x);
+uint32_t foo_zzz_use(uint32_t x) { return foo_barbaz2_own(x); }
+`,
+  );
+  const { diags } = runNamed(["foo_bar.c", "foo_zzz.c"]);
+  const link = diags.find((d) => d.code === "CARAT-LINK-002" && d.fn === "foo_barbaz2_own");
+  expect(link).toBeDefined();
+  // A raw prefix match would have claimed foo_bar here.
+  expect(link.patch).toBe("include foo's datum instead");
+});
