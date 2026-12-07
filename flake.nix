@@ -111,27 +111,29 @@
                 cp -r $src/. "$TMPDIR/work/"
                 chmod -R u+w "$TMPDIR/work"
                 cd "$TMPDIR/work"
-                export CARAT_INCLUDE_DIR="$TMPDIR/work/include"
-                export CARAT_RUNTIME_DIR="$TMPDIR/work/src"
                 ${if isDarwin then "" else ''
                   export CARAT_ANALYSIS_CC="${llvm.clang}/bin/clang"
                 ''}
+                STAGED_INC=""
+                if [ -d include ]; then STAGED_INC="$STAGED_INC -I $PWD/include"; fi
+                if [ -d src ]; then STAGED_INC="$STAGED_INC -I $PWD/src"; fi
+                INC_ALL="${incFlags} $STAGED_INC"
 
                 ${carat}/bin/carat datum diff \
                   --lockfile ${lockfile} \
                   --build-dir "$TMPDIR/build" \
-                  -I . ${incFlags} ${header}
+                  -I . $INC_ALL ${header}
 
                 ${carat}/bin/carat prove \
                   --file ${impl} \
                   --ledger "$TMPDIR/ledger.json" \
                   --build-dir "$TMPDIR/build" \
-                  -I . ${incFlags}
+                  -I . $INC_ALL
 
                 ${carat}/bin/carat check \
                   --ledger "$TMPDIR/ledger.json" \
                   --build-dir "$TMPDIR/build" \
-                  -I . ${incFlags} \
+                  -I . $INC_ALL \
                   ${impl}
 
                 FACTS_SLUG=$(echo "${impl}" | sed 's/[\/\.]/_/g')
@@ -146,7 +148,7 @@
                   -Wno-gnu-statement-expression \
                   -fsanitize=signed-integer-overflow,unsigned-integer-overflow,shift,integer-divide-by-zero,bounds,implicit-integer-truncation,pointer-overflow \
                   -fsanitize-trap=all \
-                  ${incFlags} -I ${carat-runtime}/include \
+                  $INC_ALL -I ${carat-runtime}/include \
                   -O2 -fno-strict-aliasing \
                   -c ${impl} -o "$TMPDIR/obj/${name}.o"
                 ${pkgs.stdenv.cc}/bin/ar rcs "lib${name}.a" "$TMPDIR/obj/${name}.o"
@@ -286,6 +288,56 @@
             impl = "examples/ratelimit.c";
             lockfile = "${self}/datum.lock";
           };
+
+          build-datum-tamper = s.pkgs.stdenv.mkDerivation (({
+            pname = "carat-build-datum-tamper";
+            version = "0.2.0";
+            src = self;
+            nativeBuildInputs = [
+              s.carat
+              s.llvm.clang
+            ];
+            dontConfigure = true;
+            buildPhase = ''
+              runHook preBuild
+              export HOME=$TMPDIR/home
+              mkdir -p "$TMPDIR/work" "$TMPDIR/build" "$HOME"
+              cp -r $src/. "$TMPDIR/work/"
+              chmod -R u+w "$TMPDIR/work"
+              cd "$TMPDIR/work"
+              ${if s.pkgs.stdenv.hostPlatform.isDarwin then "" else ''
+                export CARAT_ANALYSIS_CC="${s.llvm.clang}/bin/clang"
+              ''}
+              STAGED_INC=""
+              if [ -d include ]; then STAGED_INC="$STAGED_INC -I $PWD/include"; fi
+              if [ -d src ]; then STAGED_INC="$STAGED_INC -I $PWD/src"; fi
+              INC_ALL="-I . -I include -I examples $STAGED_INC"
+              HDR=examples/ratelimit.h
+              IMPL=examples/ratelimit.c
+              LOCK=${self}/datum.lock
+
+              cp "$HDR" "$HDR.bak"
+              sed -i.bak 's/uint32_t _capacity;/uint64_t _capacity;/' "$HDR"
+              if ${s.carat}/bin/carat datum diff --lockfile "$LOCK" --build-dir "$TMPDIR/build" $INC_ALL "$HDR"; then
+                echo "header tamper: datum diff should have failed"; exit 1
+              fi
+              mv "$HDR.bak" "$HDR"
+
+              ${s.carat}/bin/carat datum diff --lockfile "$LOCK" --build-dir "$TMPDIR/build-honest" $INC_ALL "$HDR"
+              cp "$IMPL" "$IMPL.bak"
+              { head -n 1 "$IMPL.bak"; echo '#include <stdlib.h>'; tail -n +2 "$IMPL.bak"; } > "$IMPL"
+              sed -i.bak 's/b->_tokens -= 1;/malloc(1); b->_tokens -= 1;/' "$IMPL"
+              ${s.carat}/bin/carat prove --file "$IMPL" --ledger "$TMPDIR/ledger.json" --build-dir "$TMPDIR/build-habit" $INC_ALL
+              if ${s.carat}/bin/carat check --ledger "$TMPDIR/ledger.json" --build-dir "$TMPDIR/build-habit" $INC_ALL "$IMPL"; then
+                echo "habit tamper: check should have failed"; exit 1
+              fi
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/pass
+            '';
+          }) // s.checkHardening);
         }
       );
 

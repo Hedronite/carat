@@ -26,14 +26,15 @@ jobs:
         run: |
           set -euo pipefail
           check='.#'"checks.${{ 'x86_64-linux' }}.build-datum-ratelimit"
-          if nix path-info -r "$check" | grep -qi '/bun'; then
+          bun_pat='[-/]bun-'
+          if nix path-info -r "$check" | grep -qE "$bun_pat"; then
             echo "bun found in check output closure"
-            nix path-info -r "$check" | grep -i bun
+            nix path-info -r "$check" | grep -E "$bun_pat"
             exit 1
           fi
           drv=$(nix path-info --derivation "$check")
-          if nix path-info -r "$drv" | grep -qi '/bun'; then
+          if nix path-info -r "$drv" | grep -qE "$bun_pat"; then
             echo "bun found in derivation input closure"
-            nix path-info -r "$drv" | grep -i bun
+            nix path-info -r "$drv" | grep -E "$bun_pat"
             exit 1
           fi
