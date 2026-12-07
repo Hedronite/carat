@@ -98,6 +98,16 @@ pub struct BodyRange {
     pub end_line: u64,
 }
 
+/// One LLVM atomic instruction in a function body, in the order the IR walk
+/// met it. `failure_ordering` is present only on a compare-exchange.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AtomicOpFact {
+    pub op: String,
+    pub ordering: String,
+    #[serde(default)]
+    pub failure_ordering: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct FnFact {
     pub key: String,
@@ -112,6 +122,8 @@ pub struct FnFact {
     pub fn_refs: Vec<String>,
     pub indirect_calls: u64,
     pub atomics: u64,
+    #[serde(default)]
+    pub atomic_ops: Vec<AtomicOpFact>,
     pub trap_sites: u64,
     pub variable_copies: u64,
     pub inline_asm: u64,

@@ -2,9 +2,10 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { bodyLinesOf, complexityOf, ROOT, sh } from "./oracle_facts.ts";
+import { bodyLinesOf, complexityOf, factsOf, ROOT, sh } from "./oracle_facts.ts";
 const GOLDEN = join(import.meta.dir, "golden");
 const CARAT_BIN = process.env.CARAT_BIN ?? "./build/carat";
+const ORACLE_TIMEOUT_MS = 120_000;
 const FACTS_SCHEMA = JSON.parse(readFileSync(join(ROOT, "schemas/carat.facts.v1.schema.json"), "utf8"));
 
 type JsonSchema = Record<string, any>;
@@ -128,6 +129,7 @@ function makeValidFactsFixture() {
         fn_refs: [],
         indirect_calls: 0,
         atomics: 0,
+        atomic_ops: [],
         trap_sites: 2,
         variable_copies: 0,
         inline_asm: 0,
@@ -229,6 +231,54 @@ test("schema validator accepts valid carat.facts/1 JSON and rejects invalid docu
   expect(validateFactsV1(badDiagSeverity).valid).toBe(false);
 });
 
+test("the schema rejects a malformed atomic_ops entry", () => {
+  const valid = makeValidFactsFixture();
+  const ops = (mutate: (o: any) => void) => {
+    const doc = structuredClone(valid) as any;
+    doc.functions[0].atomics = 1;
+    doc.functions[0].atomic_ops = [{ op: "load", ordering: "acquire", failure_ordering: null }];
+    mutate(doc.functions[0].atomic_ops[0]);
+    return validateFactsV1(doc);
+  };
+  expect(ops(() => {})).toEqual({ valid: true, errors: [] });
+  expect(ops((o) => (o.op = "wait")).valid).toBe(false);
+  expect(ops((o) => (o.ordering = "relaxed")).valid).toBe(false);
+  expect(ops((o) => (o.failure_ordering = "acq_rel")).valid).toBe(false);
+  expect(ops((o) => delete o.failure_ordering).valid).toBe(false);
+  const missingOps = structuredClone(valid) as any;
+  delete missingOps.functions[0].atomic_ops;
+  expect(validateFactsV1(missingOps).valid).toBe(false);
+});
+
+test("atomic_ops reports op, ordering and cmpxchg failure ordering, and matches the atomics count", () => {
+  const doc: any = factsOf("neg/atomic.c");
+  const byName = new Map<string, any>(doc.functions.filter((f: any) => f.defined).map((f: any) => [f.name, f]));
+  const at = (n: string) => byName.get(n);
+  expect(at("atomic_load").atomic_ops).toEqual([{ op: "load", ordering: "acquire", failure_ordering: null }]);
+  expect(at("atomic_one").atomic_ops).toEqual([{ op: "store", ordering: "release", failure_ordering: null }]);
+  expect(at("atomic_slack").atomic_ops).toEqual([{ op: "store", ordering: "seq_cst", failure_ordering: null }]);
+  expect(at("atomic_over").atomic_ops).toEqual([
+    { op: "store", ordering: "release", failure_ordering: null },
+    { op: "rmw", ordering: "monotonic", failure_ordering: null },
+  ]);
+  // A barrier: the ordering is the whole fact.
+  expect(at("atomic_hot_callee").atomic_ops).toEqual([
+    { op: "rmw", ordering: "acq_rel", failure_ordering: null },
+    { op: "fence", ordering: "seq_cst", failure_ordering: null },
+  ]);
+  // Compare-exchange carries a failure ordering; nothing else does.
+  expect(at("atomic_cas").atomic_ops).toEqual([
+    { op: "cmpxchg", ordering: "acq_rel", failure_ordering: "acquire" },
+  ]);
+  for (const fn of doc.functions) {
+    expect(fn.atomic_ops?.length ?? 0).toBe(fn.atomics);
+    for (const op of fn.atomic_ops ?? []) {
+      if (op.op !== "cmpxchg") expect(op.failure_ordering).toBeNull();
+    }
+  }
+  expect(validateFactsV1(doc)).toEqual({ valid: true, errors: [] });
+}, ORACLE_TIMEOUT_MS);
+
 const DIAG_SUITES: Record<string, string[]> = {
   project: [],
   neg: ["neg/neg.c", "src/carat_cap.c", "src/carat_task.c", "examples/ratelimit.c"],
@@ -240,7 +290,6 @@ const DIAG_SUITES: Record<string, string[]> = {
   cost: ["neg/cost.c", "src/carat_cap.c"],
 };
 
-const ORACLE_TIMEOUT_MS = 120_000;
 
 test("golden oracle: carat check --json matches across examples/ and neg/", () => {
   const golden = JSON.parse(readFileSync(join(GOLDEN, "diagnostics.json"), "utf8"));
