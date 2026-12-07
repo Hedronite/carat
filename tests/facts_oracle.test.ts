@@ -269,10 +269,6 @@ test("golden oracle: carat datum items and hash match across include/, examples/
     readFileSync(join(GOLDEN, "datum.json"), "utf8"),
   );
   for (const [header, expected] of Object.entries(golden)) {
-    const rh = sh([CARAT_BIN, "datum", "hash", header]);
-    expect(rh.code).toBe(0);
-    expect(rh.out.trim().split(/\s+/)[0]).toBe(expected.hash);
-
     const ri = sh([CARAT_BIN, "datum", "items", header]);
     expect(ri.code).toBe(0);
     const items = ri.out
@@ -284,6 +280,10 @@ test("golden oracle: carat datum items and hash match across include/, examples/
         return { hash, file, key };
       });
     expect(items).toEqual(expected.items);
+
+    const rh = sh([CARAT_BIN, "datum", "hash", header]);
+    expect(rh.code).toBe(0);
+    expect(rh.out.trim().split(/\s+/)[0]).toBe(expected.hash);
   }
 }, ORACLE_TIMEOUT_MS);
 

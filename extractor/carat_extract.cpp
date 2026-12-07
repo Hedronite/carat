@@ -1071,6 +1071,8 @@ static std::string norm_lp64_stdint_desugar(std::string s) {
   // typedef name token (e.g. keep 'uint32_t':'unsigned int').
   replace_all(s, "'uint64_t':'unsigned long'", "'uint64_t':'unsigned long long'");
   replace_all(s, "'int64_t':'long'", "'int64_t':'long long'");
+  replace_all(s, "'uint64_t *':'unsigned long *'", "'uint64_t *':'unsigned long long *'");
+  replace_all(s, "'int64_t *':'long *'", "'int64_t *':'long long *'");
   replace_all(s, "'__uint64_t':'unsigned long'", "'__uint64_t':'unsigned long long'");
   replace_all(s, "'__int64_t':'long'", "'__int64_t':'long long'");
   // size_t / ptrdiff / ssize / pointer integers stay '…':'unsigned long' or '…':'long' on both hosts.
@@ -1595,17 +1597,25 @@ public:
         std::istringstream iss(dump);
         std::string line;
         std::vector<std::string> canon_lines;
-        std::vector<unsigned> paren_stack;
+        struct ParenSkip {
+          unsigned raw;
+          unsigned child_delta;
+        };
+        std::vector<ParenSkip> paren_stack;
         while (std::getline(iss, line)) {
           if (line.empty()) continue;
           unsigned raw = dump_line_prefix_len(line);
-          while (!paren_stack.empty() && raw <= paren_stack.back()) paren_stack.pop_back();
+          while (!paren_stack.empty() && raw <= paren_stack.back().raw) paren_stack.pop_back();
           if (is_paren_expr_dump_line(line)) {
-            paren_stack.push_back(raw);
+            paren_stack.push_back({raw, 0});
             continue;
           }
-          unsigned adj = raw;
-          if (!paren_stack.empty()) adj = raw - 2 * static_cast<unsigned>(paren_stack.size());
+          unsigned drop = 0;
+          for (auto &frame : paren_stack) {
+            if (frame.child_delta == 0 && raw > frame.raw) frame.child_delta = raw - frame.raw;
+            drop += frame.child_delta;
+          }
+          const unsigned adj = raw >= drop ? raw - drop : 0;
           canon_lines.push_back(canonicalize_ast_dump_line(line, adj, true));
         }
         std::string kind = D->getDeclKindName();
