@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/VirtualMachinist/carat">
+  <a href="https://github.com/Hedronite/carat">
     <img src="assets/carat-brand.jpg" alt="Carat" width="440">
   </a>
 </p>
@@ -95,7 +95,7 @@ error CARAT-ALLOW-002 subset::subset_ptr_to_int: a PointerToIntegral cast from '
 
 ```sh
 brew install llvm@23 cbmc lld clang-format zig wasmtime
-git clone https://github.com/VirtualMachinist/carat && cd carat
+git clone https://github.com/Hedronite/carat && cd carat
 
 make extractor                                     # build Clang 23 C++ extractor plugin
 cargo build --release --manifest-path judge/Cargo.toml

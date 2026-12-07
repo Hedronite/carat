@@ -1,9 +1,9 @@
 {
   "include/carat.h": {
-    "hash": "be0111b5c1824659",
+    "hash": "998976bad1c08073",
     "items": [
       {
-        "hash": "4be71a7a2c2f6850",
+        "hash": "0d59414420b1fd62",
         "file": "include/carat.h",
         "key": "FunctionDecl:carat_add_ns"
       },
@@ -13,7 +13,7 @@
         "key": "FunctionDecl:carat_add_secs"
       },
       {
-        "hash": "eafea788e9a56fce",
+        "hash": "25b6f2783cc106cc",
         "file": "include/carat.h",
         "key": "FunctionDecl:carat_instant_valid"
       },
@@ -33,7 +33,7 @@
         "key": "FunctionDecl:carat_sat_mul_u32"
       },
       {
-        "hash": "dd8dbab8feb0deea",
+        "hash": "897bfac0aa71dc55",
         "file": "include/carat.h",
         "key": "FunctionDecl:carat_since"
       },
@@ -345,7 +345,7 @@
     ]
   },
   "examples/histo.h": {
-    "hash": "4b658f56bdab5a6d",
+    "hash": "57d0b57e444ab3f7",
     "items": [
       {
         "hash": "e6301836ce743d0c",
@@ -363,7 +363,7 @@
         "key": "FunctionDecl:histo_digest"
       },
       {
-        "hash": "4fe96753b2634a6e",
+        "hash": "c36461c32b02f937",
         "file": "examples/histo.h",
         "key": "FunctionDecl:law_histo_digest_sensitive"
       }

@@ -1,5 +1,6 @@
 mod bounds;
 mod check;
+mod config;
 mod datum;
 mod facts;
 mod program;
@@ -8,61 +9,65 @@ mod prove;
 use crate::facts::load_facts;
 use crate::program::{default_files, facts_to_module, Program};
 
+fn run(cmd: &str, args: &[String], json_flag: bool) -> Result<i32, String> {
+    match cmd {
+        "check" => check::run_check(args, json_flag),
+        "bounds" => {
+            let (_opts, rest) = config::activate("bounds", args)?;
+            if rest.is_empty() {
+                return Err("usage: carat bounds <function> [files...]".to_string());
+            }
+            bounds::run_bounds(&rest[0], &rest[1..])
+        }
+        "datum" => {
+            let (_opts, rest) = config::activate("datum", args)?;
+            if rest.is_empty() {
+                return Err("usage: carat datum items|hash|lock|diff [headers...]".to_string());
+            }
+            datum::run_datum(&rest[0], &rest[1..])
+        }
+        "prove" => {
+            let (opts, rest) = config::activate("prove", args)?;
+            let stale = opts.stale;
+            let only = if !opts.only.is_empty() { opts.only } else { rest };
+            let files = if !opts.files.is_empty() {
+                opts.files
+            } else {
+                default_files()
+            };
+            let facts = load_facts(&files)?;
+            let p = Program::new(facts.iter().cloned().map(facts_to_module).collect());
+            prove::run_prove(&p, &facts, &only, stale)
+        }
+        "spec" => {
+            let (_opts, rest) = config::activate("spec", args)?;
+            if rest.is_empty() {
+                return Err("usage: carat spec <batch.json>".to_string());
+            }
+            prove::run_spec(&rest[0])
+        }
+        _ => Err("usage: carat check|bounds|datum|prove|spec".to_string()),
+    }
+}
+
 fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.is_empty() {
         eprintln!("usage: carat check|bounds|datum|prove|spec");
         std::process::exit(2);
     }
-    let cmd = raw[0].as_str();
+    let cmd = raw[0].clone();
     let rest = &raw[1..];
     let json_flag = rest.iter().any(|a| a == "--json");
     let args: Vec<String> = rest.iter().filter(|a| *a != "--json").cloned().collect();
 
-    let res = match cmd {
-        "check" => check::run_check(&args, json_flag),
-        "bounds" => {
-            if args.is_empty() {
-                eprintln!("usage: carat bounds <function> [files...]");
-                std::process::exit(2);
-            }
-            bounds::run_bounds(&args[0], &args[1..])
-        }
-        "datum" => {
-            if args.is_empty() {
-                eprintln!("usage: carat datum items|hash|lock|diff [headers...]");
-                std::process::exit(2);
-            }
-            datum::run_datum(&args[0], &args[1..])
-        }
-        "prove" => {
-            let stale = args.iter().any(|a| a == "--stale");
-            let only: Vec<String> = args.iter().filter(|a| *a != "--stale").cloned().collect();
-            let files = default_files();
-            match load_facts(&files) {
-                Ok(facts) => {
-                    let p = Program::new(facts.iter().cloned().map(facts_to_module).collect());
-                    prove::run_prove(&p, &facts, &only, stale)
-                }
-                Err(e) => Err(e),
-            }
-        }
-        "spec" => {
-            if args.is_empty() {
-                eprintln!("usage: carat spec <batch.json>");
-                std::process::exit(2);
-            }
-            prove::run_spec(&args[0])
-        }
-        _ => {
-            eprintln!("usage: carat check|bounds|datum|prove|spec");
-            std::process::exit(2);
-        }
-    };
-
-    match res {
+    match run(&cmd, &args, json_flag) {
         Ok(code) => std::process::exit(code),
         Err(e) => {
+            if e.starts_with("usage:") {
+                eprintln!("{e}");
+                std::process::exit(2);
+            }
             eprintln!("carat error: {e}");
             std::process::exit(1);
         }

@@ -345,10 +345,29 @@ static std::string module_name_of(const std::string &file) {
   return base;
 }
 
+static std::vector<std::string> include_search_dirs(const std::string &file_dir) {
+  std::vector<std::string> dirs;
+  if (const char *env = std::getenv("CARAT_INCLUDE")) {
+    std::string s(env);
+    size_t start = 0;
+    while (start <= s.size()) {
+      size_t end = s.find(':', start);
+      std::string part = s.substr(start, end == std::string::npos ? std::string::npos : end - start);
+      if (!part.empty()) dirs.push_back(part);
+      if (end == std::string::npos) break;
+      start = end + 1;
+    }
+  }
+  dirs.push_back("include");
+  dirs.push_back("examples");
+  if (!file_dir.empty()) dirs.push_back(file_dir);
+  return dirs;
+}
+
 static std::string header_for(const std::string &file) {
   std::string stem = fs::path(file).stem().string() + ".h";
   std::string dir = fs::path(file).parent_path().string();
-  for (const std::string &d : {std::string("include"), std::string("examples"), dir}) {
+  for (const std::string &d : include_search_dirs(dir)) {
     if (d.empty()) continue;
     fs::path cand = fs::path(d) / stem;
     if (fs::exists(cand)) return norm_path(cand.generic_string());
