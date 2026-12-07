@@ -401,7 +401,8 @@ pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
             .args(["-S", "-emit-llvm", "-o", "/dev/null", file]);
     }
     cmd.env("CARAT_FACTS_OUT", &out)
-        .env("CARAT_INCLUDE", cfg.carat_include_env());
+        .env("CARAT_INCLUDE", cfg.carat_include_env())
+        .env("NIX_HARDENING_ENABLE", "");
     let output = cmd.output().map_err(|e| format!("spawn clang: {e}"))?;
     if !Path::new(&out).exists() {
         return Err(format!(
