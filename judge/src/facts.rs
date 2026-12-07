@@ -1,18 +1,25 @@
 use rayon::prelude::*;
 use serde::Deserialize;
 use std::fs;
+use crate::config::CaratConfig;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::UNIX_EPOCH;
 
-pub const ANALYSIS_CC: &str = "/opt/homebrew/opt/llvm@23/bin/clang";
-pub const EXTRACTOR_DYLIB: &str = "extractor/carat_extract.dylib";
 pub const STD: &str = "-std=c23";
-pub const INC: &[&str] = &["-Iinclude", "-Iexamples", "-Itests"];
 pub const GUARDS: &[&str] = &[
     "-fsanitize=signed-integer-overflow,unsigned-integer-overflow,shift,integer-divide-by-zero,bounds,implicit-integer-truncation,pointer-overflow",
     "-fsanitize-trap=all",
 ];
+#[cfg(target_os = "linux")]
+pub const LINUX_POSIX: &[&str] = &["-D_DEFAULT_SOURCE"];
+#[cfg(not(target_os = "linux"))]
+pub const LINUX_POSIX: &[&str] = &[];
+#[cfg(target_os = "macos")]
+pub const DARWIN_FORTIFY: &[&str] = &["-D_FORTIFY_SOURCE=0"];
+#[cfg(not(target_os = "macos"))]
+pub const DARWIN_FORTIFY: &[&str] = &[];
+
 pub const WARN_NO_WERROR: &[&str] = &[
     "-Wall",
     "-Wextra",
@@ -302,11 +309,10 @@ pub struct FactsDoc {
 }
 
 pub fn facts_path_for(file: &str) -> String {
-    let clean: String = file
-        .chars()
-        .map(|c| if c == '/' || c == '.' { '_' } else { c })
-        .collect();
-    format!("build/facts/{clean}.facts.json")
+    CaratConfig::get()
+        .facts_path_for(file)
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn mtime_ns(p: &str) -> u128 {
@@ -325,7 +331,7 @@ fn facts_fresh(file: &str, out_path: &str) -> Option<FactsDoc> {
         return None;
     }
     let out_m = mtime_ns(out_path);
-    let dylib_m = mtime_ns(EXTRACTOR_DYLIB);
+    let dylib_m = mtime_ns(&CaratConfig::get().extractor_plugin);
     if out_m == 0 || dylib_m == 0 || out_m < dylib_m || out_m < mtime_ns(file) {
         return None;
     }
@@ -340,8 +346,15 @@ fn facts_fresh(file: &str, out_path: &str) -> Option<FactsDoc> {
         }
     }
     let fdir = Path::new(file).parent().unwrap_or_else(|| Path::new(""));
+    let cfg = CaratConfig::get();
+    let mut dirs: Vec<&Path> = cfg
+        .include_dirs
+        .iter()
+        .map(|s| Path::new(s.as_str()))
+        .collect();
+    dirs.push(fdir);
     for inc in &doc.preprocessor.includes {
-        for d in [Path::new("include"), Path::new("examples"), fdir] {
+        for d in &dirs {
             let p: PathBuf = d.join(&inc.target);
             if p.exists() {
                 if let Some(ps) = p.to_str() {
@@ -362,11 +375,15 @@ pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
             return Ok(doc);
         }
     }
-    fs::create_dir_all("build/facts").map_err(|e| e.to_string())?;
-    let plugin_arg = format!("-fplugin={EXTRACTOR_DYLIB}");
-    let pass_arg = format!("-fpass-plugin={EXTRACTOR_DYLIB}");
-    let mut cmd = Command::new(ANALYSIS_CC);
-    cmd.arg(STD).args(INC);
+    let cfg = CaratConfig::get();
+    fs::create_dir_all(&cfg.facts_dir()).map_err(|e| e.to_string())?;
+    let plugin = &cfg.extractor_plugin;
+    let plugin_arg = format!("-fplugin={plugin}");
+    let pass_arg = format!("-fpass-plugin={plugin}");
+    let mut cmd = Command::new(&cfg.analysis_cc);
+    cmd.arg(STD).args(cfg.include_args());
+    cmd.args(LINUX_POSIX);
+    cmd.args(DARWIN_FORTIFY);
     if is_header {
         cmd.args([
             "-x",
@@ -381,14 +398,20 @@ pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
             file,
         ]);
     } else {
-        cmd.arg("-O0")
-            .args(GUARDS)
+        cmd.arg("-O0");
+        cmd.args(GUARDS)
             .args(WARN_NO_WERROR)
             .arg(&plugin_arg)
             .arg(&pass_arg)
             .args(["-S", "-emit-llvm", "-o", "/dev/null", file]);
     }
-    cmd.env("CARAT_FACTS_OUT", &out);
+    cmd.env("CARAT_FACTS_OUT", &out)
+        .env("CARAT_INCLUDE", cfg.carat_include_env())
+        .env("CARAT_INCLUDE_DIR", &cfg.include_dir)
+        .env("CARAT_RUNTIME_DIR", &cfg.runtime_dir)
+        .env("NIX_HARDENING_ENABLE", "")
+        .env("NIX_CFLAGS_COMPILE", "")
+        .env("NIX_LDFLAGS", "");
     let output = cmd.output().map_err(|e| format!("spawn clang: {e}"))?;
     if !Path::new(&out).exists() {
         return Err(format!(

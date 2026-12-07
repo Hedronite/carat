@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/VirtualMachinist/carat">
+  <a href="https://github.com/Hedronite/carat">
     <img src="assets/carat-brand.jpg" alt="Carat" width="440">
   </a>
 </p>
@@ -95,7 +95,7 @@ error CARAT-ALLOW-002 subset::subset_ptr_to_int: a PointerToIntegral cast from '
 
 ```sh
 brew install llvm@23 cbmc lld clang-format zig wasmtime
-git clone https://github.com/VirtualMachinist/carat && cd carat
+git clone https://github.com/Hedronite/carat && cd carat
 
 make extractor                                     # build Clang 23 C++ extractor plugin
 cargo build --release --manifest-path judge/Cargo.toml
@@ -186,7 +186,7 @@ Carat narrows how C fails rather than claiming full memory safety:
 - **Race freedom is tested, not proven.** Concurrency tiers separate `shared` (mutexes) and `atomic` (LLVM atomics), while both currently share one integer `sync` cost counter; TSan tests for actual data races.
 - **Law mutation is bounded and still slow on cold sweeps.** Equivalence holds up to length 8 (`SPEC_TIMEOUT_MS = 25_000`), and 25/85 mutants in `bytebuf_join` and `histo_bytes` still time out (`unknown`); two-speed concrete differential fuzzing ahead of CBMC is planned before high-throughput RLVR grading.
 - **No cryptographic signatures or proof certificates yet.** `datum.lock` is SHA-256 hashed, not signed; `proven` rests on CBMC 6.11 + CaDiCaL without independent proof replay.
-- **Host / repo-local couplings queued for M0–M1:** `extractor/Makefile`, `judge/src/facts.rs`, `judge/src/program.rs`, and `c-tops.yaml` still hardcode macOS Homebrew LLVM 23 paths (`.dylib`), `src/`/`examples/` discovery, and Apple Clang version strings; `owner_of` currently splits on only the first `_` segment (underscored multi-segment module stems land in M1); and minor comments/patch strings in `include/carat.h:12` and `judge/src/check.rs` still mention `tools/carat.ts`.
+- **Host / repo-local couplings (M0 G0 vs G1–M1):** G0 ([PR #11](https://github.com/Hedronite/carat/pull/11)) parameterizes `extractor/Makefile` (Darwin `.dylib` / Linux `.so`, `LLVM_CONFIG`/`CXX`), `judge/` CLI/env (`CARAT_*`, `--root`, `-I`, `--ledger`, `--lockfile`, `prove --file`), and removes hardcoded analysis paths from `facts.rs` (unwrapped macOS defaults still point at Homebrew LLVM 23). Still open: `judge/src/program.rs` `default_files()` and `c-tops.yaml` Apple/Homebrew hygiene pins (**G1**); `owner_of` first-segment-only stems (**M1**); stale `tools/carat.ts` strings in `CASE.md`, `docs/CARAT.md`, and `experiments/` (not G0-owned).
 
 ## Architecture
 
@@ -226,7 +226,7 @@ Carat implements the §17 five-language architecture (`docs/CARAT.md`) with JSON
 - **A4 (Rust judge cutover) — DONE:** Native Rust `carat` v0.2.0 binary (`6.5 ms` median check) replaced and deleted `tools/carat.ts`.
 
 **Next — Nix-ification & Co-Evolution with [Hedronite/pyra](https://github.com/Hedronite/pyra):**
-- **M0 (Nix-ify & External CLI):** Pin LLVM 23 + CBMC 6.11 in `flake.nix` across `aarch64-darwin` and `x86_64-linux`; parameterize compiler/plugin (`.so`/`.dylib`)/includes/roots; expose `lib.buildDatum` for external consumers; make sandbox-pure `nix flake check` green on Darwin & Linux CI; clean up remaining stale `tools/carat.ts` strings.
+- **M0 (Nix-ify & External CLI):** **G0 done on PR #11** (extractor + judge parameterization, `Cargo.lock`). **G1–G2:** `flake.nix`, `lib.buildDatum`, sandbox C-TOPS/`CARAT_BIN`, `ubuntu-latest` CI; retire remaining `tools/carat.ts` mentions in docs and experiments.
 - **M1 (Multi-Segment Ownership & Atomic Cost Split):** Teach `owner_of` longest-matching module stems on module boundaries (`stem` / `stem_`); split integer `atomic=N` cost + memory-order facts from blocking `sync=N` alongside existing `shared` / `atomic` concurrency tiers; prove a generic SPSC ring in `examples/`.
 - **M1.5 (`carat-ffi` / Safe Rust Emission):** Emit proof-carrying safe Rust bindings + compile-time `datum.lock` hash assertions directly from `carat.facts/1`.
 - **M4 (Two-Speed Law Mutation & RLVR Grader):** Concrete differential fuzz pass ahead of CBMC + daemonized `wasm32`/sandbox grading endpoint emitting `carat.diagnostic/1`.

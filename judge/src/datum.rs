@@ -1,3 +1,4 @@
+use crate::config::CaratConfig;
 use crate::facts::extract_one;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -51,12 +52,13 @@ pub fn run_datum(sub: &str, hs: &[String]) -> Result<i32, String> {
                 lock.insert(h.clone(), m);
             }
             let s = serde_json::to_string_pretty(&lock).map_err(|e| e.to_string())?;
-            fs::write("datum.lock", format!("{s}\n")).map_err(|e| e.to_string())?;
-            println!("wrote datum.lock ({} datums)", headers.len());
+            let lock_path = CaratConfig::get().lockfile_path.clone();
+            fs::write(&lock_path, format!("{s}\n")).map_err(|e| e.to_string())?;
+            println!("wrote {} ({} datums)", lock_path.display(), headers.len());
             Ok(0)
         }
         "diff" => {
-            let text = fs::read_to_string("datum.lock").map_err(|e| e.to_string())?;
+            let text = fs::read_to_string(CaratConfig::get().lockfile_path.clone()).map_err(|e| e.to_string())?;
             let lock: HashMap<String, BTreeMap<String, String>> =
                 serde_json::from_str(&text).map_err(|e| e.to_string())?;
             let mut changed = 0usize;

@@ -1,17 +1,9 @@
 {
   "examples/ratelimit.c": {
     "complexity": {
-      "ratelimit_tokens": {
-        "comp": 1,
-        "line": 4
-      },
       "ratelimit_capacity": {
         "comp": 1,
         "line": 5
-      },
-      "ratelimit_refill_per_s": {
-        "comp": 1,
-        "line": 6
       },
       "ratelimit_last": {
         "comp": 1,
@@ -19,11 +11,19 @@
       },
       "ratelimit_new": {
         "comp": 3,
-        "line": 9
+        "line": 10
+      },
+      "ratelimit_refill_per_s": {
+        "comp": 1,
+        "line": 6
       },
       "ratelimit_take": {
         "comp": 4,
         "line": 18
+      },
+      "ratelimit_tokens": {
+        "comp": 1,
+        "line": 4
       }
     },
     "bodyLines": {
@@ -31,8 +31,7 @@
       "5": 56,
       "6": 60,
       "7": 57,
-      "9": 50,
-      "10": 0,
+      "10": 50,
       "11": 0,
       "12": 0,
       "13": 0,
@@ -79,10 +78,6 @@
   },
   "examples/str8.c": {
     "complexity": {
-      "str8_slice": {
-        "comp": 5,
-        "line": 6
-      },
       "str8_eq": {
         "comp": 3,
         "line": 13
@@ -90,6 +85,10 @@
       "str8_has_prefix": {
         "comp": 2,
         "line": 17
+      },
+      "str8_slice": {
+        "comp": 6,
+        "line": 6
       }
     },
     "bodyLines": {
@@ -109,10 +108,6 @@
   },
   "examples/arena.c": {
     "complexity": {
-      "arena_init": {
-        "comp": 2,
-        "line": 6
-      },
       "arena_alloc": {
         "comp": 6,
         "line": 10
@@ -121,6 +116,14 @@
         "comp": 2,
         "line": 21
       },
+      "arena_cap": {
+        "comp": 1,
+        "line": 29
+      },
+      "arena_init": {
+        "comp": 3,
+        "line": 6
+      },
       "arena_reset": {
         "comp": 1,
         "line": 27
@@ -128,10 +131,6 @@
       "arena_used": {
         "comp": 1,
         "line": 28
-      },
-      "arena_cap": {
-        "comp": 1,
-        "line": 29
       }
     },
     "bodyLines": {
@@ -160,21 +159,21 @@
   },
   "examples/bytebuf.c": {
     "complexity": {
-      "bytebuf_free": {
-        "comp": 1,
-        "line": 8
-      },
-      "bytebuf_reserve": {
-        "comp": 7,
-        "line": 13
-      },
       "bytebuf_append": {
         "comp": 3,
         "line": 27
       },
+      "bytebuf_free": {
+        "comp": 1,
+        "line": 8
+      },
       "bytebuf_join": {
         "comp": 3,
         "line": 38
+      },
+      "bytebuf_reserve": {
+        "comp": 7,
+        "line": 13
       },
       "bytebuf_view": {
         "comp": 1,
@@ -325,29 +324,29 @@
   },
   "src/carat_task.c": {
     "complexity": {
-      "run_child": {
-        "comp": 1,
-        "line": 20
+      "carat_par_for": {
+        "comp": 4,
+        "line": 73
+      },
+      "carat_scope_close": {
+        "comp": 3,
+        "line": 55
       },
       "carat_scope_open": {
-        "comp": 2,
+        "comp": 3,
         "line": 30
       },
       "carat_scope_spawn": {
         "comp": 4,
         "line": 36
       },
-      "carat_scope_close": {
-        "comp": 3,
-        "line": 55
+      "run_child": {
+        "comp": 1,
+        "line": 20
       },
       "run_strip": {
         "comp": 2,
         "line": 68
-      },
-      "carat_par_for": {
-        "comp": 4,
-        "line": 73
       }
     },
     "bodyLines": {
@@ -409,6 +408,10 @@
   },
   "src/carat_cap.c": {
     "complexity": {
+      "carat_clock_now": {
+        "comp": 1,
+        "line": 11
+      },
       "carat_grant_clock": {
         "comp": 1,
         "line": 8
@@ -417,17 +420,13 @@
         "comp": 1,
         "line": 9
       },
-      "carat_clock_now": {
-        "comp": 1,
-        "line": 11
+      "carat_out_u64": {
+        "comp": 3,
+        "line": 27
       },
       "carat_out_write": {
         "comp": 3,
         "line": 18
-      },
-      "carat_out_u64": {
-        "comp": 4,
-        "line": 27
       }
     },
     "bodyLines": {

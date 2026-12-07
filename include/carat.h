@@ -9,7 +9,7 @@
  *
  * Every macro here is an attribute or a static assertion. Under any compiler
  * other than clang the annotations vanish and the file is plain C23; the
- * checker (tools/carat.ts) reads them from clang's IR and AST.
+ * checker (`carat`) reads them from clang's IR and AST.
  */
 #ifndef CARAT_H
 #define CARAT_H

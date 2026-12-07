@@ -50,7 +50,20 @@ pub struct LibcEntry {
     pub banned: Option<&'static str>,
 }
 
+fn strip_private_prefix(name: &str) -> &str {
+    name.strip_prefix('\u{1}').unwrap_or(name)
+}
+
+fn libc_callee_alias(name: &str) -> &str {
+    let name = strip_private_prefix(name);
+    match name {
+        "_write" | "__write" | "__write_nocancel" | "write_nocancel" => "write",
+        _ => name,
+    }
+}
+
 pub fn libc_lookup(name: &str) -> Option<LibcEntry> {
+    let name = libc_callee_alias(name);
     let mut e = LibcEntry::default();
     match name {
         "gets" => e.banned = Some("a bounded read through a capability"),
@@ -66,7 +79,8 @@ pub fn libc_lookup(name: &str) -> Option<LibcEntry> {
         "free" | "memcmp" | "memchr" | "strlen" | "strnlen" | "strcmp" | "strncmp"
         | "snprintf" | "memcpy" | "memmove" | "memset" | "memset_explicit"
         | "__memcpy_chk" | "__memmove_chk" | "__memset_chk" | "__snprintf_chk"
-        | "__strlen_chk" | "pthread_mutex_init" | "pthread_mutex_destroy"
+        | "__sprintf_chk" | "__builtin___snprintf_chk" | "__builtin___sprintf_chk"
+        | "__builtin_object_size" | "__strlen_chk" | "pthread_mutex_init" | "pthread_mutex_destroy"
         | "pthread_cond_init" | "pthread_cond_destroy" => {}
         "qsort" | "bsearch" => e.dispatch = Some(1),
         "pthread_mutex_lock"
@@ -89,7 +103,9 @@ pub fn libc_lookup(name: &str) -> Option<LibcEntry> {
         }
         "abort" | "exit" | "_Exit" | "__assert_rtn" | "__assert_fail" => e.trap = true,
         "fopen" | "fclose" | "fread" | "fwrite" | "open" | "close" | "read" | "write"
+        | "__write" | "_write" | "__write_nocancel" | "write_nocancel"
         | "remove" | "unlink" | "rename" | "opendir" => e.sink = Some("fs"),
+        "__errno_location" | "__errno" | "__error" | "___error" => {}
         "printf" | "fprintf" | "puts" | "putchar" | "fputs" | "perror" => e.sink = Some("out"),
         "socket" | "connect" | "bind" | "listen" | "accept" | "getaddrinfo" => e.sink = Some("net"),
         "getenv" | "setenv" => e.sink = Some("env"),
@@ -223,14 +239,22 @@ pub fn facts_to_module(doc: FactsDoc) -> Module {
     });
     let fns = defined_fns
         .into_iter()
-        .map(|f| Fn {
+        .map(|f| {
+            let mut seen = HashSet::new();
+            let calls: Vec<String> = f
+                .calls
+                .iter()
+                .map(|c| libc_callee_alias(&c.callee).to_string())
+                .filter(|c| seen.insert(c.clone()))
+                .collect();
+            Fn {
             key: f.key.clone(),
             name: f.name.clone(),
             module: doc.module.clone(),
             file: doc.file.clone(),
             internal: f.linkage == "internal",
             ann: f.annotations.clone(),
-            calls: f.calls.iter().map(|c| c.callee.clone()).collect(),
+            calls,
             refs: f.fn_refs.clone(),
             indirect: f.indirect_calls,
             atomics: f.atomics,
@@ -238,6 +262,7 @@ pub fn facts_to_module(doc: FactsDoc) -> Module {
             bulk: f.variable_copies,
             asm: f.inline_asm,
             dyn_stack: f.dyn_stack_allocs,
+        }
         })
         .collect();
     Module {

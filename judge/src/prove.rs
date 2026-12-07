@@ -1,4 +1,5 @@
-use crate::facts::{load_facts, FactsDoc, INC};
+use crate::config::CaratConfig;
+use crate::facts::{load_facts, FactsDoc};
 use crate::program::{
     claims_of, default_files, facts_to_module, fn_params_from_facts, fn_ret_from_facts,
     slices_from_facts, structs_from_facts, Fn, Module, Program,
@@ -384,9 +385,10 @@ struct CbmcRun {
 
 fn run_cbmc_cmd(files: &[String], checks: bool, defs: &[&str], unwind: usize, timeout_ms: u64) -> CbmcRun {
     let t0 = Instant::now();
-    let mut cmd = Command::new("cbmc");
+    let cfg = CaratConfig::get();
+    let mut cmd = Command::new(&cfg.cbmc);
     cmd.args(files)
-        .args(INC)
+        .args(cfg.include_args())
         .args(defs)
         .args(["--function", "carat_harness"]);
     if checks {
@@ -508,11 +510,16 @@ struct LedgerEntry {
 }
 
 pub fn run_prove(p: &Program, all_facts: &[FactsDoc], only: &[String], stale_only: bool) -> Result<i32, String> {
-    fs::create_dir_all("build/prove").map_err(|e| e.to_string())?;
-    fs::create_dir_all("evidence").map_err(|e| e.to_string())?;
-    let ledger_path = "evidence/ledger.json";
-    let mut ledger: Vec<LedgerEntry> = if Path::new(ledger_path).exists() {
-        fs::read_to_string(ledger_path)
+    let cfg = CaratConfig::get();
+    fs::create_dir_all(cfg.prove_dir()).map_err(|e| e.to_string())?;
+    if let Some(parent) = cfg.ledger_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+    }
+    let ledger_path = cfg.ledger_path.clone();
+    let mut ledger: Vec<LedgerEntry> = if ledger_path.exists() {
+        fs::read_to_string(&ledger_path)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default()
@@ -591,7 +598,7 @@ pub fn run_prove(p: &Program, all_facts: &[FactsDoc], only: &[String], stale_onl
                 let mut fresh = 0usize;
                 let body = driver_body(job.m, job.kind, &job.cname, c, &mut fresh);
                 let clean_c = job.cname.replace(':', "_");
-                let hf = format!("build/prove/{}__{clean_c}{tag}.c", job.m.name);
+                let hf = cfg.prove_dir().join(format!("{}__{clean_c}{tag}.c", job.m.name)).to_string_lossy().into_owned();
                 let hdr_base = Path::new(&job.hdr).file_name().unwrap().to_str().unwrap();
                 let content = format!(
                     "#include <stdint.h>\n#include <stdlib.h>\n#include \"{hdr_base}\"\nvoid carat_harness(void) {{\n  {body}\n  __CPROVER_assert(0, \"carat_reach\");\n}}\n"
@@ -712,7 +719,7 @@ pub fn run_prove(p: &Program, all_facts: &[FactsDoc], only: &[String], stale_onl
         ledger.push(entry);
     }
     let s = serde_json::to_string_pretty(&ledger).map_err(|e| e.to_string())?;
-    fs::write(ledger_path, format!("{s}\n")).map_err(|e| e.to_string())?;
+    fs::write(&ledger_path, format!("{s}\n")).map_err(|e| e.to_string())?;
     Ok(0)
 }
 
@@ -1016,7 +1023,7 @@ fn spec_check(p: &Program, all_facts: &[FactsDoc], mutant: &MutantInput) -> Valu
         .iter()
         .any(|i| i.target == "carat_task.h");
     let extra: Vec<String> = if uses_tasks {
-        vec!["src/carat_task.c".to_string()]
+        vec![CaratConfig::get().runtime_task_c()]
     } else {
         Vec::new()
     };
@@ -1025,7 +1032,7 @@ fn spec_check(p: &Program, all_facts: &[FactsDoc], mutant: &MutantInput) -> Valu
     } else {
         Vec::new()
     };
-    let dir = format!("build/spec/{}", mutant.module);
+    let dir = CaratConfig::get().spec_dir().join(&mutant.module).to_string_lossy().into_owned();
     let _ = fs::create_dir_all(&dir);
     let parent_name = Path::new(&mutant.file)
         .parent()

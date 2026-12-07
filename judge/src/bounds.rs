@@ -1,3 +1,4 @@
+use crate::config::CaratConfig;
 use crate::facts::load_facts;
 use crate::program::{default_files, facts_to_module, format_bound, Program, Tier, COST_KINDS};
 use serde::Deserialize;
@@ -98,8 +99,9 @@ pub fn run_bounds(fname: &str, files: &[String]) -> Result<i32, String> {
         if m.bounded { "bounded" } else { "unbounded" },
     );
 
-    let ledger: Vec<LedgerEntry> = if Path::new("evidence/ledger.json").exists() {
-        fs::read_to_string("evidence/ledger.json")
+    let ledger_path = CaratConfig::get().ledger_path.clone();
+    let ledger: Vec<LedgerEntry> = if ledger_path.exists() {
+        fs::read_to_string(&ledger_path)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default()

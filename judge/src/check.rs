@@ -1,3 +1,4 @@
+use crate::config::{self, CaratConfig};
 use crate::facts::{load_facts, CastFact, FactsDoc, FnFact, RecordFact, TypeRef};
 use crate::program::{
     claims_of, default_files, facts_to_module, format_bound, module_name, Fn, Program, Tier, INF,
@@ -732,7 +733,7 @@ fn check_facts(p: &Program, doc: &FactsDoc, re: &Regexes, diags: &mut Vec<Diag>)
         .collect();
 
     for b in &doc.bodies {
-        if !is_project_file(&b.file) || b.file.starts_with("include/") {
+        if !is_project_file(&b.file) || config::is_dialect_header_path(&b.file) {
             continue;
         }
         let here = module_name(&b.file);
@@ -1014,7 +1015,7 @@ fn check_facts(p: &Program, doc: &FactsDoc, re: &Regexes, diags: &mut Vec<Diag>)
 
     // Record-level C-POIRE checks
     for r in &doc.records {
-        if !is_project_file(&r.decl_file) || r.decl_file.starts_with("include/") {
+        if !is_project_file(&r.decl_file) || config::is_dialect_header_path(&r.decl_file) {
             continue;
         }
         let here = module_name(&r.decl_file);
@@ -1066,7 +1067,7 @@ fn check_facts(p: &Program, doc: &FactsDoc, re: &Regexes, diags: &mut Vec<Diag>)
 
     // File-scope globals
     for g in &doc.globals {
-        if !is_project_file(&g.file) || g.file.starts_with("include/") {
+        if !is_project_file(&g.file) || config::is_dialect_header_path(&g.file) {
             continue;
         }
         let here = module_name(&g.file);
@@ -1181,7 +1182,7 @@ fn check_facts(p: &Program, doc: &FactsDoc, re: &Regexes, diags: &mut Vec<Diag>)
         }
     }
     if let Some(ref hdr) = doc.header {
-        if !hdr.starts_with("include/") {
+        if !config::is_dialect_header_path(hdr) {
             if !doc.preprocessor.include_guard {
                 diags.push(Diag::err(
                     "CARAT-HDR-001",
@@ -1215,7 +1216,7 @@ fn check_facts(p: &Program, doc: &FactsDoc, re: &Regexes, diags: &mut Vec<Diag>)
         }
         let body = m.body.trim();
         let plain = re.desig_re.replace_all(body, "");
-        if m.file.ends_with(".h") && !m.file.starts_with("include/") {
+        if m.file.ends_with(".h") && !config::is_dialect_header_path(&m.file) {
             let has_single_hash = {
                 let bytes = body.as_bytes();
                 let mut found = false;
@@ -1359,8 +1360,9 @@ fn grade_ix(g: &str) -> usize {
 }
 
 fn enforce_floors(p: &Program, diags: &mut Vec<Diag>) {
-    let ledger: Vec<LedgerEntry> = if Path::new("evidence/ledger.json").exists() {
-        fs::read_to_string("evidence/ledger.json")
+    let ledger_path = CaratConfig::get().ledger_path.clone();
+    let ledger: Vec<LedgerEntry> = if ledger_path.exists() {
+        fs::read_to_string(&ledger_path)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default()
@@ -1399,7 +1401,7 @@ fn enforce_floors(p: &Program, diags: &mut Vec<Diag>) {
                         &m.name,
                         Some(cname),
                         format!("claim '{cname}' has not been proved yet (floor {kind}={floor})"),
-                        Some(format!("make prove   # or bun tools/carat.ts prove {}", m.name)),
+                        Some(format!("carat prove --only {}", m.name)),
                     ));
                     continue;
                 };
@@ -1411,7 +1413,7 @@ fn enforce_floors(p: &Program, diags: &mut Vec<Diag>) {
                         format!(
                             "evidence for '{cname}' is stale (datum or habit changed since it ran)"
                         ),
-                        Some(format!("bun tools/carat.ts prove {} --stale", m.name)),
+                        Some(format!("carat prove --only {} --stale", m.name)),
                     ));
                     continue;
                 }
@@ -1431,10 +1433,11 @@ fn enforce_floors(p: &Program, diags: &mut Vec<Diag>) {
 
 pub fn run_check(args: &[String], json_out: bool) -> Result<i32, String> {
     let t0 = Instant::now();
-    let files = if args.is_empty() {
+    let (_opts, rest) = config::activate("check", args)?;
+    let files = if rest.is_empty() {
         default_files()
     } else {
-        args.to_vec()
+        rest
     };
     let facts = load_facts(&files)?;
     let mut p = Program::new(facts.iter().cloned().map(facts_to_module).collect());
