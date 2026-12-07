@@ -42,9 +42,11 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <cstdio>
 #include <map>
 #include <optional>
 #include <regex>
+#include <unordered_map>
 #include <set>
 #include <sstream>
 #include <string>
@@ -297,6 +299,14 @@ struct FactsState {
 
 static FactsState g_facts;
 
+static std::unordered_map<const void *, unsigned> g_ptr_ids;
+static unsigned g_next_ptr_id = 1;
+
+static void reset_ptr_ids() {
+  g_ptr_ids.clear();
+  g_next_ptr_id = 1;
+}
+
 // ---- Helpers ----
 static std::string sha256_hex16(const std::string &data) {
   auto digest = llvm::SHA256::hash(llvm::ArrayRef<uint8_t>(
@@ -312,9 +322,13 @@ static std::string sha256_hex16(const std::string &data) {
 }
 
 static std::string ptr_id(const void *p) {
-  std::ostringstream os;
-  os << "0x" << std::hex << reinterpret_cast<uintptr_t>(p);
-  return os.str();
+  if (!p) return "";
+  auto it = g_ptr_ids.find(p);
+  if (it == g_ptr_ids.end())
+    it = g_ptr_ids.emplace(p, g_next_ptr_id++).first;
+  char buf[16];
+  std::snprintf(buf, sizeof(buf), "0x%08x", it->second);
+  return std::string(buf);
 }
 
 static std::optional<std::string> runtime_tree_rel(fs::path abs) {
@@ -1614,6 +1628,7 @@ public:
   CaratASTConsumer(CompilerInstance &ci) : CI(ci) {}
 
   void HandleTranslationUnit(ASTContext &Ctx) override {
+    reset_ptr_ids();
     CaratASTVisitor V(Ctx);
     V.TraverseDecl(Ctx.getTranslationUnitDecl());
 
@@ -1771,6 +1786,7 @@ protected:
       if (g_facts.input_file != inp) {
         std::string saved_out = out_arg;
         g_facts.reset();
+        reset_ptr_ids();
         g_facts.input_file = inp;
         g_facts.module_name = module_name_of(inp);
         g_facts.header_file = header_for(inp);

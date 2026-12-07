@@ -103,6 +103,7 @@
               nativeBuildInputs = [
                 carat
                 llvm.clang
+                llvm.llvm
               ];
               dontConfigure = true;
               buildPhase = ''
@@ -156,13 +157,14 @@
                   $INC_ALL -I ${carat-runtime}/include \
                   -O2 -fno-strict-aliasing \
                   -c ${impl} -o "$TMPDIR/obj/${name}.o"
-                ${pkgs.stdenv.cc}/bin/ar rcs "lib${name}.a" "$TMPDIR/obj/${name}.o"
+                ${llvm.llvm}/bin/llvm-ar rcsD "lib${name}.a" "$TMPDIR/obj/${name}.o"
 
                 mkdir -p "$out/lib" "$out/include/$(dirname ${header})" "$out/share/carat"
                 install -Dm644 "lib${name}.a" "$out/lib/lib${name}.a"
                 install -Dm644 "$TMPDIR/work/${header}" "$out/include/${header}"
                 install -Dm644 "$FACTS_FILE" "$out/share/carat/${name}.facts.json"
-                install -Dm644 "$TMPDIR/ledger.json" "$out/share/carat/ledger.json"
+                sed -E 's/"seconds":[[:space:]]*[0-9]+(\.[0-9]+)?/"seconds": 0/g' "$TMPDIR/ledger.json" > "$TMPDIR/ledger.det.json"
+                install -Dm644 "$TMPDIR/ledger.det.json" "$out/share/carat/ledger.json"
                 install -Dm644 ${lockfile} "$out/share/carat/datum.lock"
                 runHook postBuild
               '';
