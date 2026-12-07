@@ -372,13 +372,13 @@ pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
     let plugin_arg = format!("-fplugin={plugin}");
     let pass_arg = format!("-fpass-plugin={plugin}");
     let mut cmd = Command::new(&cfg.analysis_cc);
-    let clang_opt = if cfg!(target_os = "linux") { "-O2" } else { "-O0" };
+    let body_opt = if cfg!(target_os = "linux") { "-O2" } else { "-O0" };
     cmd.arg(STD).args(cfg.include_args());
     if is_header {
         cmd.args([
             "-x",
             "c",
-            clang_opt,
+            "-O0",
             "-fsyntax-only",
             &plugin_arg,
             "-Xclang",
@@ -388,7 +388,7 @@ pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
             file,
         ]);
     } else {
-        cmd.arg(clang_opt)
+        cmd.arg(body_opt)
             .args(GUARDS)
             .args(WARN_NO_WERROR)
             .arg(&plugin_arg)
