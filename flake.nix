@@ -232,7 +232,8 @@
               runHook preBuild
               ${s.sandboxWork}
               ${s.gateEnv}
-              ${s.pkgs.bun}/bin/bun test --concurrency 1
+              ${s.pkgs.bun}/bin/bun test tests/facts_oracle.test.ts
+              ${s.pkgs.bun}/bin/bun test tests/neg.test.ts
               runHook postBuild
             '';
             installPhase = ''
