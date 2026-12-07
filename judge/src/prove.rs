@@ -513,7 +513,9 @@ pub fn run_prove(p: &Program, all_facts: &[FactsDoc], only: &[String], stale_onl
     let cfg = CaratConfig::get();
     fs::create_dir_all(cfg.prove_dir()).map_err(|e| e.to_string())?;
     if let Some(parent) = cfg.ledger_path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
     }
     let ledger_path = cfg.ledger_path.clone();
     let mut ledger: Vec<LedgerEntry> = if ledger_path.exists() {
