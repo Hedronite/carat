@@ -5,7 +5,7 @@ use crate::program::{
 };
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::time::Instant;
@@ -475,12 +475,65 @@ fn is_runtime_file(f: &str) -> bool {
     f.starts_with("include/") || f.starts_with("src/")
 }
 
-fn owner_of(t: &str) -> String {
-    if t.starts_with("carat_") {
-        "carat".to_string()
-    } else {
-        t.split('_').next().unwrap_or(t).to_string()
+/// True when `t` names something in module `m`: either exactly `m` or `m_...`
+/// at a strict module boundary. `foo_bar` matches `foo_bar` and `foo_bar_t` but
+/// never `foo_barbaz_fn`.
+fn stem_matches(t: &str, m: &str) -> bool {
+    if m.is_empty() {
+        return false;
     }
+    t == m || (t.len() > m.len() && t.starts_with(m) && t.as_bytes()[m.len()] == b'_')
+}
+
+/// The module a symbol belongs to, resolved against every module the check
+/// actually loaded. Longest stem wins, so an underscored stem (`foo_bar`) owns
+/// its own `foo_bar_*` surface instead of being folded into `foo`. Runtime
+/// identifiers stay with the dialect.
+fn owner_of(t: &str, known_modules: &BTreeSet<String>) -> String {
+    if t == "carat" || t.starts_with("carat_") {
+        return "carat".to_string();
+    }
+    let longest = known_modules
+        .iter()
+        .filter(|m| m.as_str() != "carat" && stem_matches(t, m))
+        .max_by_key(|m| m.len());
+    match longest {
+        Some(m) => m.clone(),
+        None => t.split('_').next().unwrap_or(t).to_string(),
+    }
+}
+
+/// Every module stem this check can legitimately attribute a symbol to: the
+/// loaded modules, plus the stem of every project header that contributed a
+/// record or a declaration. Without the headers a single-file `carat check`
+/// would forget the sibling stems its includes brought in.
+fn known_modules_of(p: &Program, docs: &[FactsDoc]) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for m in &p.modules {
+        if !m.name.is_empty() {
+            out.insert(m.name.clone());
+        }
+    }
+    fn add_file(out: &mut BTreeSet<String>, f: &str) {
+        if is_project_file(f) && !is_runtime_file(f) {
+            let stem = module_name(f);
+            if !stem.is_empty() {
+                out.insert(stem);
+            }
+        }
+    }
+    for doc in docs {
+        if !doc.module.is_empty() {
+            out.insert(doc.module.clone());
+        }
+        for r in &doc.records {
+            add_file(&mut out, &r.decl_file);
+        }
+        for d in &doc.declarations {
+            add_file(&mut out, &d.file);
+        }
+    }
+    out
 }
 
 fn module_owner(m: &str, f: &str) -> String {
@@ -532,7 +585,13 @@ fn add_priv(mp: &mut HashMap<String, Vec<PrivOrigin>>, k: &str, items: &[PrivOri
     changed
 }
 
-fn check_facts(p: &Program, doc: &FactsDoc, re: &Regexes, diags: &mut Vec<Diag>) {
+fn check_facts(
+    p: &Program,
+    doc: &FactsDoc,
+    re: &Regexes,
+    known: &BTreeSet<String>,
+    diags: &mut Vec<Diag>,
+) {
     let mod_name = &doc.module;
 
     // CARAT-CC-001
@@ -578,11 +637,11 @@ fn check_facts(p: &Program, doc: &FactsDoc, re: &Regexes, diags: &mut Vec<Diag>)
         };
         let primary = names
             .iter()
-            .find(|n| owner_of(n) == decl_owner)
+            .find(|n| owner_of(n, known) == decl_owner)
             .or_else(|| names.first())
             .cloned();
         if let Some(primary) = primary {
-            let own = owner_of(&primary);
+            let own = owner_of(&primary, known);
             field_owner.insert(r.id.clone(), (primary.clone(), own.clone()));
             if is_project_file(&r.decl_file) && r.fields.iter().any(|f| f.is_private) {
                 let item = vec![PrivOrigin {
@@ -674,7 +733,7 @@ fn check_facts(p: &Program, doc: &FactsDoc, re: &Regexes, diags: &mut Vec<Diag>)
         {
             continue;
         }
-        if owner_of(&d.name) != module_owner(&module_name(&d.file), &d.file) {
+        if owner_of(&d.name, known) != module_owner(&module_name(&d.file), &d.file) {
             diags.push(Diag::err(
                 "CARAT-LINK-002",
                 mod_name,
@@ -683,7 +742,7 @@ fn check_facts(p: &Program, doc: &FactsDoc, re: &Regexes, diags: &mut Vec<Diag>)
                     "{} declares its own prototype of {}; C links by name, so a different signature here forges the call",
                     d.file, d.name
                 ),
-                Some(format!("include {}'s datum instead", owner_of(&d.name))),
+                Some(format!("include {}'s datum instead", owner_of(&d.name, known))),
             ));
         }
         if d.file.ends_with(".h")
@@ -885,7 +944,7 @@ fn check_facts(p: &Program, doc: &FactsDoc, re: &Regexes, diags: &mut Vec<Diag>)
                         .trim()
                         .to_string()
                 });
-            let owner = fi.map(|x| x.1.clone()).unwrap_or_else(|| owner_of(&base_t));
+            let owner = fi.map(|x| x.1.clone()).unwrap_or_else(|| owner_of(&base_t, known));
             if base_t == "carat_untrusted_bytes" {
                 let is_parser = fobj.as_ref().map(|f| f.has("carat:parser")).unwrap_or(false);
                 if !is_parser && !b.file.ends_with("carat.h") {
@@ -1441,6 +1500,7 @@ pub fn run_check(args: &[String], json_out: bool) -> Result<i32, String> {
     };
     let facts = load_facts(&files)?;
     let mut p = Program::new(facts.iter().cloned().map(facts_to_module).collect());
+    let known = known_modules_of(&p, &facts);
     let mut diags = Vec::new();
     let modules = p.modules.clone();
     for m in &modules {
@@ -1450,7 +1510,7 @@ pub fn run_check(args: &[String], json_out: bool) -> Result<i32, String> {
     }
     let re = Regexes::new();
     for doc in &facts {
-        check_facts(&p, doc, &re, &mut diags);
+        check_facts(&p, doc, &re, &known, &mut diags);
     }
     enforce_floors(&p, &mut diags);
     let ms = t0.elapsed().as_millis();
@@ -1507,4 +1567,74 @@ pub fn run_check(args: &[String], json_out: bool) -> Result<i32, String> {
         );
     }
     Ok(if errors > 0 { 1 } else { 0 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{owner_of, stem_matches};
+    use std::collections::BTreeSet;
+
+    fn mods(names: &[&str]) -> BTreeSet<String> {
+        names.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn stem_boundary_is_strict() {
+        assert!(stem_matches("foo_bar", "foo_bar"));
+        assert!(stem_matches("foo_bar_t", "foo_bar"));
+        assert!(stem_matches("foo_bar_get", "foo_bar"));
+        assert!(!stem_matches("foo_barbaz_fn", "foo_bar"));
+        assert!(!stem_matches("foo_barx", "foo_bar"));
+        assert!(!stem_matches("foo", "foo_bar"));
+        assert!(!stem_matches("foobar", "foo"));
+        assert!(!stem_matches("anything", ""));
+        // `foo` is a legitimate boundary parent of `foo_bar_t`; `owner_of`
+        // settles that tie by preferring the longest known stem.
+        assert!(stem_matches("foo_bar_t", "foo"));
+    }
+
+    #[test]
+    fn owner_of_exact_stem() {
+        let k = mods(&["foo"]);
+        assert_eq!(owner_of("foo", &k), "foo");
+    }
+
+    #[test]
+    fn owner_of_underscored_stem_and_prefix() {
+        let k = mods(&["foo", "foo_bar"]);
+        assert_eq!(owner_of("foo_bar", &k), "foo_bar");
+        assert_eq!(owner_of("foo_bar_t", &k), "foo_bar");
+        assert_eq!(owner_of("foo_bar_get", &k), "foo_bar");
+    }
+
+    #[test]
+    fn owner_of_longest_stem_wins() {
+        let k = mods(&["foo", "foo_bar", "foo_bar_baz"]);
+        assert_eq!(owner_of("foo_bar_baz_qux", &k), "foo_bar_baz");
+        assert_eq!(owner_of("foo_bar_qux", &k), "foo_bar");
+        assert_eq!(owner_of("foo_qux", &k), "foo");
+    }
+
+    #[test]
+    fn owner_of_does_not_match_a_non_boundary_prefix() {
+        let k = mods(&["foo", "foo_bar"]);
+        assert_eq!(owner_of("foo_barbaz_fn", &k), "foo");
+        assert_eq!(owner_of("foo_barx", &k), "foo");
+    }
+
+    #[test]
+    fn owner_of_keeps_runtime_identifiers_with_the_dialect() {
+        let k = mods(&["foo", "carat"]);
+        assert_eq!(owner_of("carat", &k), "carat");
+        assert_eq!(owner_of("carat_cap_out", &k), "carat");
+        assert_eq!(owner_of("carat_untrusted_bytes", &k), "carat");
+    }
+
+    #[test]
+    fn owner_of_falls_back_to_the_first_segment() {
+        let k = mods(&["foo"]);
+        assert_eq!(owner_of("zzz_thing", &k), "zzz");
+        assert_eq!(owner_of("plain", &k), "plain");
+        assert_eq!(owner_of("plain", &BTreeSet::new()), "plain");
+    }
 }
