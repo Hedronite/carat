@@ -178,6 +178,7 @@
             export CARAT_SKIP_DOCKER_PARITY=1
             export CARAT_SKIP_LEAN=1
             export CARAT_NO_FACTS_CACHE=1
+            ${if isDarwin then "" else ''export CARAT_EXTRA_CFLAGS="-D_POSIX_C_SOURCE=200809L"''}
           '';
           sandboxWork = ''
             WORK="$TMPDIR/work"

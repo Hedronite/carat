@@ -38,6 +38,7 @@ function effectiveToolchain() {
 }
 
 const gateCc = () => effectiveToolchain().cc;
+const extraCflags = () => (process.env.CARAT_EXTRA_CFLAGS ?? "").split(/\s+/).filter(Boolean);
 
 function resolveLLVMTool(envVar: string, names: string[], xcrunName: string): string[] | null {
   const fromEnv = process.env[envVar];
@@ -137,7 +138,7 @@ async function build() {
   mkdirSync(`${OUT}/obj`, { recursive: true });
   const failures: string[] = [];
   for (const f of [...prodFiles, "examples/main.c"]) {
-    const r = sh([gateCc(), STD, ...WARN, ...GUARDS, ...INC, "-O2", "-fno-strict-aliasing", "-c", f, "-o", `${OUT}/obj/${basename(f, ".c")}.o`]);
+    const r = sh([gateCc(), STD, ...WARN, ...GUARDS, ...extraCflags(), ...INC, "-O2", "-fno-strict-aliasing", "-c", f, "-o", `${OUT}/obj/${basename(f, ".c")}.o`]);
     if (r.code !== 0) { failures.push(`${f}:\n${head(r.err, 6)}`); S.buildErr += r.err; }
   }
   return failures.length ? { outcome: "fail" as Outcome, detail: `${failures.length} file(s) do not build with the pinned flags\n${failures.join("\n")}` }
@@ -147,7 +148,7 @@ async function build() {
 // ---------------------------------------------------------------- 3. tests: one run feeds coverage, CRAP and mutation
 function buildTest(m: { name: string }, flags: string[], out: string, moduleOverride?: [string, string]) {
   const srcs = prodFiles.map((f) => (moduleOverride && f === moduleOverride[0] ? moduleOverride[1] : f));
-  return sh([gateCc(), STD, ...TEST_WARN, ...INC, ...flags, testOf(m), ...srcs, "-o", out, "-lpthread"]);
+  return sh([gateCc(), STD, ...TEST_WARN, ...extraCflags(), ...INC, ...flags, testOf(m), ...srcs, "-o", out, "-lpthread"]);
 }
 async function tests() {
   rmSync(`${OUT}/prof`, { recursive: true, force: true });
@@ -479,7 +480,7 @@ async function spec() {
 async function memory() {
   const found: string[] = [];
   for (const f of prodFiles) {
-    const r = sh([gateCc(), "--analyze", STD, ...INC, "-Xanalyzer", "-analyzer-output=text", f, "-o", "/dev/null"]);
+    const r = sh([gateCc(), "--analyze", STD, ...extraCflags(), ...INC, "-Xanalyzer", "-analyzer-output=text", f, "-o", "/dev/null"]);
     for (const w of r.err.split("\n").filter((l) => /warning:/.test(l) && !/argument unused during compilation/.test(l))) {
       found.push(w.trim());
       S.memFindings.push({ checker: w.match(/\[([\w.]+)\]\s*$/)?.[1] ?? "unknown", text: w.trim() });
@@ -497,7 +498,7 @@ async function parity() {
     let ok = true;
     for (const f of prodFiles) {
       const o = `${objDir}/${basename(f, ".c")}.o`;
-      const b = sh([gateCc(), STD, ...TEST_WARN, ...INC, opt, ...GUARDS, "-c", f, "-o", o]);
+      const b = sh([gateCc(), STD, ...TEST_WARN, ...extraCflags(), ...INC, opt, ...GUARDS, "-c", f, "-o", o]);
       if (b.code !== 0) { diffs.push(`${f} ${opt}: does not build\n${head(b.err, 4)}`); ok = false; break; }
       objs.push(o);
     }
@@ -505,7 +506,7 @@ async function parity() {
     for (const m of modules) {
       if (!S.testOut[m.name]) continue;
       const bin = `${OUT}/bin/${m.name}${opt}`;
-      const b = sh([gateCc(), STD, ...TEST_WARN, ...INC, opt, ...GUARDS, testOf(m), ...objs, "-o", bin, "-lpthread"]);
+      const b = sh([gateCc(), STD, ...TEST_WARN, ...extraCflags(), ...INC, opt, ...GUARDS, testOf(m), ...objs, "-o", bin, "-lpthread"]);
       if (b.code !== 0) { diffs.push(`${m.name} ${opt}: does not build\n${head(b.err, 4)}`); continue; }
       const r = sh([bin], { timeout: 120000 });
       const ref = S.testOut[m.name]!;
