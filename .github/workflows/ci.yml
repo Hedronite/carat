@@ -19,6 +19,12 @@ jobs:
       - name: Default package build
         run: nix build --print-build-logs
 
+      - name: Linux ratelimit datum items
+        run: |
+          carat="$(nix build --print-out-paths .#carat)/bin/carat"
+          export CARAT_INCLUDE_DIR="$PWD/include" CARAT_RUNTIME_DIR="$PWD/src"
+          "$carat" datum items examples/ratelimit.h | grep 'examples/ratelimit.h'
+
       - name: Flake checks
         run: nix flake check --print-build-logs
 

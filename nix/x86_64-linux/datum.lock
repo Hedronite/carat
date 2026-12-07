@@ -15,7 +15,7 @@
     "TypedefDecl:arena": "29d729bee44a3098"
   },
   "examples/bytebuf.h": {
-    "EnumDecl:#1": "ac491ba30156b995",
+    "EnumDecl:#1": "1a500b56157e7115",
     "FunctionDecl:bytebuf_append": "b9da9a4c58228036",
     "FunctionDecl:bytebuf_free": "e33d5f53841d2dfc",
     "FunctionDecl:bytebuf_generate": "716f9c13526ef945",
@@ -28,27 +28,27 @@
     "TypedefDecl:bytebuf_error": "f3249fbbd649925a"
   },
   "examples/gate.h": {
-    "EnumDecl:#0": "67bab66268d8b60c",
+    "EnumDecl:#0": "fa87d2c81f15c1df",
     "FunctionDecl:gate_replay": "afed28de11da95c3",
     "FunctionDecl:gate_report": "2adb0196fa844898",
     "RecordDecl:#1": "a47558e1cc546b25",
     "TypedefDecl:gate_tally": "b085e47ee0628844"
   },
   "examples/histo.h": {
-    "EnumDecl:#0": "e6301836ce743d0c",
+    "EnumDecl:#0": "9225f03d3b92ae47",
     "FunctionDecl:histo_bytes": "b864fcdc3ab83404",
     "FunctionDecl:histo_digest": "a6eef4f78e1e969e",
     "FunctionDecl:law_histo_digest_sensitive": "c36461c32b02f937"
   },
   "examples/port.h": {
-    "EnumDecl:#0": "60b10b94fe4139ae",
+    "EnumDecl:#0": "94c397d62cb1e15f",
     "FunctionDecl:law_port_roundtrip": "c2ee8b5cddb5dfc2",
     "FunctionDecl:port_parse": "e758d23bdd962238",
     "StaticAssertDecl:evidence_floor": "68aa750b3af628c4",
     "TypedefDecl:port_error": "83ec5c291ae2087b"
   },
   "examples/ratelimit.h": {
-    "EnumDecl:#1": "53a87d401770896a",
+    "EnumDecl:#1": "080c6b2bafd33bdd",
     "FunctionDecl:law_new_is_full": "c51bef7642ad1994",
     "FunctionDecl:law_refills_after_idle": "ef8e1c59766e0526",
     "FunctionDecl:law_refusal_means_empty": "6561a9d6a9d13f38",
