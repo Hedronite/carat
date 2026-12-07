@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  nix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: DeterminateSystems/determinate-nix-action@v3
+
+      - name: Flake metadata
+        run: nix flake show
+
+      - name: Default package build
+        run: nix build --print-build-logs
+
+      - name: Flake checks
+        run: nix flake check --print-build-logs
+
+      - name: buildDatum closure has no bun
+        run: |
+          set -euo pipefail
+          check='.#'"checks.${{ 'x86_64-linux' }}.build-datum-ratelimit"
+          if nix path-info -r "$check" | grep -qi '/bun'; then
+            echo "bun found in check output closure"
+            nix path-info -r "$check" | grep -i bun
+            exit 1
+          fi
+          drv=$(nix path-info -d "$check")
+          if nix path-info -r "$drv" | grep -qi '/bun'; then
+            echo "bun found in derivation input closure"
+            nix path-info -r "$drv" | grep -i bun
+            exit 1
+          fi

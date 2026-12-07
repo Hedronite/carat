@@ -1,81 +1,81 @@
 {
- "examples/arena.h": {
-  "RecordDecl:#0": "1d6e0f073eae3c53",
-  "TypedefDecl:arena": "d23c0351d154d8da",
-  "FunctionDecl:arena_init": "1676bb1f0b2b512c",
-  "FunctionDecl:arena_alloc": "736837b7eb7be2bc",
-  "FunctionDecl:arena_alloc_array": "b14c9e10c9341636",
-  "FunctionDecl:arena_reset": "bdfdb66aad0ed6a3",
-  "FunctionDecl:arena_used": "043238e0913bd472",
-  "FunctionDecl:arena_cap": "4a940a3c30a0142e",
-  "FunctionDecl:arena_generate": "df3a0bcea86ac7ce",
-  "FunctionDecl:law_arena_alloc_advances": "f6ffa634287ee695",
-  "FunctionDecl:arena_invariant": "9fcf9673c9224850",
-  "FunctionDecl:law_arena_alloc_exact": "d8649e267d78b996",
-  "Macro:ARENA_PUSH_ARRAY": "33431efc0d3e2564"
- },
- "examples/bytebuf.h": {
-  "RecordDecl:#0": "aaeef28ad47c959d",
-  "TypedefDecl:bytebuf": "9dafee68ae627071",
-  "EnumDecl:#1": "040770632bdd6079",
-  "TypedefDecl:bytebuf_error": "432e6aac1f41e3c7",
-  "FunctionDecl:bytebuf_free": "c840ad762b046db5",
-  "FunctionDecl:bytebuf_reserve": "e3caefdb42c44b13",
-  "FunctionDecl:bytebuf_append": "3960731b47fa1a7a",
-  "FunctionDecl:bytebuf_join": "5ecc292e6d2f5d72",
-  "FunctionDecl:bytebuf_view": "2a6ef728ef7458fc",
-  "FunctionDecl:bytebuf_generate": "b72a8015d403af99",
-  "FunctionDecl:law_bytebuf_append_concat": "2d7fde203ae58d7c"
- },
- "examples/gate.h": {
-  "EnumDecl:#0": "e783c7f2d320d58c",
-  "RecordDecl:#1": "f69c3f1d3fc7f4f0",
-  "TypedefDecl:gate_tally": "7fe4f07ddac44501",
-  "FunctionDecl:gate_replay": "0b3cfe5b8f4893c2",
-  "FunctionDecl:gate_report": "de14e1fe27001fee"
- },
- "examples/histo.h": {
-  "EnumDecl:#0": "577b7c4cee7fe211",
-  "FunctionDecl:histo_bytes": "f8a9331ccaf9927d",
-  "FunctionDecl:histo_digest": "0f2a7ce19f440d6b",
-  "FunctionDecl:law_histo_digest_sensitive": "e9dfec6fb8bacfd0"
- },
- "examples/port.h": {
-  "StaticAssertDecl:evidence_floor": "3ee2eaea6b6cd997",
-  "EnumDecl:#0": "d851acf30fb5cc9a",
-  "TypedefDecl:port_error": "8a6fabe9a229d157",
-  "FunctionDecl:port_parse": "8a5f257917b86deb",
-  "FunctionDecl:law_port_roundtrip": "c200dfac31b04f07"
- },
- "examples/ratelimit.h": {
-  "StaticAssertDecl:evidence_floor": "d6590912f3397608",
-  "RecordDecl:#0": "4809d7b318809546",
-  "TypedefDecl:ratelimit_bucket": "b6ac671473034ee8",
-  "FunctionDecl:ratelimit_tokens": "8fddbc192661c37f",
-  "FunctionDecl:ratelimit_capacity": "7f2a40bb900f83e8",
-  "FunctionDecl:ratelimit_refill_per_s": "c9ce01b9a98db859",
-  "FunctionDecl:ratelimit_last": "39cc9e355a108e86",
-  "EnumDecl:#1": "7b1cef7d88eb61de",
-  "TypedefDecl:ratelimit_error": "fb9230a7dc457d25",
-  "FunctionDecl:ratelimit_new": "683863e16b246b43",
-  "FunctionDecl:ratelimit_take": "62d646bf38e693d7",
-  "FunctionDecl:ratelimit_invariant": "e07e4382179d1e68",
-  "FunctionDecl:law_new_is_full": "5b0ef4513af9aac0",
-  "FunctionDecl:law_take_spends_one": "8a084ad92b6878ed",
-  "FunctionDecl:law_refusal_means_empty": "55a8019818450c14",
-  "FunctionDecl:law_refills_after_idle": "3948d0f30ea0a7c4",
-  "FunctionDecl:law_take_frame": "b99de366a43a226b"
- },
- "examples/str8.h": {
-  "RecordDecl:#0": "5a34d7163975dd8c",
-  "TypedefDecl:str8": "92ef86d5d545f5b4",
-  "StaticAssertDecl:#1": "2cdac1f58092dfdd",
-  "FunctionDecl:str8_slice": "d131749e212e8733",
-  "FunctionDecl:str8_eq": "4e488df74882c27a",
-  "FunctionDecl:str8_has_prefix": "841b8609e4a46f1a",
-  "FunctionDecl:law_str8_slice_inside": "e6dfd84386ebf9c5",
-  "FunctionDecl:law_str8_eq_is_bytewise": "240473d5b2aa2d25",
-  "FunctionDecl:law_str8_prefix_is_leading_bytes": "b1a1ed6fd7a13edd",
-  "Macro:STR8": "2a97aaf46fc29a27"
- }
+  "examples/arena.h": {
+    "FunctionDecl:arena_alloc": "e75116f29f44cc65",
+    "FunctionDecl:arena_alloc_array": "f4ea2f25cc8b0076",
+    "FunctionDecl:arena_cap": "60aeb4201cd588d0",
+    "FunctionDecl:arena_generate": "d6acff5aff348e5e",
+    "FunctionDecl:arena_init": "eaf2922cc1a666aa",
+    "FunctionDecl:arena_invariant": "0b3453a29ead4669",
+    "FunctionDecl:arena_reset": "c7c0ce0ed3808c9f",
+    "FunctionDecl:arena_used": "36da15f8fa57cb54",
+    "FunctionDecl:law_arena_alloc_advances": "cb6dc1fd9e3e4fe8",
+    "FunctionDecl:law_arena_alloc_exact": "2e12ff66af459a8a",
+    "Macro:ARENA_PUSH_ARRAY": "33431efc0d3e2564",
+    "RecordDecl:#0": "36a1ca523156d272",
+    "TypedefDecl:arena": "29d729bee44a3098"
+  },
+  "examples/bytebuf.h": {
+    "EnumDecl:#1": "ac491ba30156b995",
+    "FunctionDecl:bytebuf_append": "b9da9a4c58228036",
+    "FunctionDecl:bytebuf_free": "e33d5f53841d2dfc",
+    "FunctionDecl:bytebuf_generate": "716f9c13526ef945",
+    "FunctionDecl:bytebuf_join": "0fbe43389821ac29",
+    "FunctionDecl:bytebuf_reserve": "4f3cbb55b4da1907",
+    "FunctionDecl:bytebuf_view": "8809d04c53bafb17",
+    "FunctionDecl:law_bytebuf_append_concat": "cb542b48bf6a27f0",
+    "RecordDecl:#0": "8c6b6980f7be22b2",
+    "TypedefDecl:bytebuf": "29be65eca59e2ce1",
+    "TypedefDecl:bytebuf_error": "f3249fbbd649925a"
+  },
+  "examples/gate.h": {
+    "EnumDecl:#0": "67bab66268d8b60c",
+    "FunctionDecl:gate_replay": "afed28de11da95c3",
+    "FunctionDecl:gate_report": "2adb0196fa844898",
+    "RecordDecl:#1": "a47558e1cc546b25",
+    "TypedefDecl:gate_tally": "b085e47ee0628844"
+  },
+  "examples/histo.h": {
+    "EnumDecl:#0": "e6301836ce743d0c",
+    "FunctionDecl:histo_bytes": "b864fcdc3ab83404",
+    "FunctionDecl:histo_digest": "a6eef4f78e1e969e",
+    "FunctionDecl:law_histo_digest_sensitive": "c36461c32b02f937"
+  },
+  "examples/port.h": {
+    "EnumDecl:#0": "60b10b94fe4139ae",
+    "FunctionDecl:law_port_roundtrip": "c2ee8b5cddb5dfc2",
+    "FunctionDecl:port_parse": "e758d23bdd962238",
+    "StaticAssertDecl:evidence_floor": "68aa750b3af628c4",
+    "TypedefDecl:port_error": "83ec5c291ae2087b"
+  },
+  "examples/ratelimit.h": {
+    "EnumDecl:#1": "53a87d401770896a",
+    "FunctionDecl:law_new_is_full": "c51bef7642ad1994",
+    "FunctionDecl:law_refills_after_idle": "171d67447ff6a28d",
+    "FunctionDecl:law_refusal_means_empty": "6561a9d6a9d13f38",
+    "FunctionDecl:law_take_frame": "327d15b3181c20b2",
+    "FunctionDecl:law_take_spends_one": "bb4fc049eb05b6ca",
+    "FunctionDecl:ratelimit_capacity": "58aa0efd1fc6abdc",
+    "FunctionDecl:ratelimit_invariant": "5434bf93ce8525f5",
+    "FunctionDecl:ratelimit_last": "a6e9915145e33112",
+    "FunctionDecl:ratelimit_new": "94ef342e0605acf0",
+    "FunctionDecl:ratelimit_refill_per_s": "0ce89b516fefe679",
+    "FunctionDecl:ratelimit_take": "6ff5b3907f5f00cb",
+    "FunctionDecl:ratelimit_tokens": "d779f6c846967946",
+    "RecordDecl:#0": "ff7dd28f206eb27e",
+    "StaticAssertDecl:evidence_floor": "98b91efd8e74096a",
+    "TypedefDecl:ratelimit_bucket": "213d7ce86ad81e95",
+    "TypedefDecl:ratelimit_error": "479a991dbec18024"
+  },
+  "examples/str8.h": {
+    "FunctionDecl:law_str8_eq_is_bytewise": "63e6bfef9706bab5",
+    "FunctionDecl:law_str8_prefix_is_leading_bytes": "53de3855b769582f",
+    "FunctionDecl:law_str8_slice_inside": "b38809658f3b9a0e",
+    "FunctionDecl:str8_eq": "0dcd457d8bef593a",
+    "FunctionDecl:str8_has_prefix": "94c56440876676db",
+    "FunctionDecl:str8_slice": "169ef4df62d6b011",
+    "Macro:STR8": "2a97aaf46fc29a27",
+    "RecordDecl:#0": "2f6ad4d0c4ca2a61",
+    "StaticAssertDecl:#1": "8df158481f26c184",
+    "TypedefDecl:str8": "dbebebd44b47da26"
+  }
 }
