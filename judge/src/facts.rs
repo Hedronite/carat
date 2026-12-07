@@ -372,7 +372,6 @@ pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
     let plugin_arg = format!("-fplugin={plugin}");
     let pass_arg = format!("-fpass-plugin={plugin}");
     let mut cmd = Command::new(&cfg.analysis_cc);
-    let body_opt = if cfg!(target_os = "linux") { "-O2" } else { "-O0" };
     cmd.arg(STD).args(cfg.include_args());
     if is_header {
         cmd.args([
@@ -388,8 +387,11 @@ pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
             file,
         ]);
     } else {
-        cmd.arg(body_opt)
-            .args(GUARDS)
+        cmd.arg("-O0");
+        if cfg!(target_os = "linux") {
+            cmd.arg("-Wno-#warnings");
+        }
+        cmd.args(GUARDS)
             .args(WARN_NO_WERROR)
             .arg(&plugin_arg)
             .arg(&pass_arg)
