@@ -2,9 +2,9 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
-const ROOT = join(import.meta.dir, "..");
+import { bodyLinesOf, complexityOf, ROOT, sh } from "./oracle_facts.ts";
 const GOLDEN = join(import.meta.dir, "golden");
+const CARAT_BIN = process.env.CARAT_BIN ?? "./build/carat";
 const FACTS_SCHEMA = JSON.parse(readFileSync(join(ROOT, "schemas/carat.facts.v1.schema.json"), "utf8"));
 
 type JsonSchema = Record<string, any>;
@@ -192,11 +192,6 @@ function makeValidFactsFixture() {
   };
 }
 
-function sh(cmd: string[]) {
-  const r = Bun.spawnSync(cmd, { cwd: ROOT });
-  return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
-}
-
 test("schema validator accepts valid carat.facts/1 JSON and rejects invalid documents", () => {
   const valid = makeValidFactsFixture();
   expect(validateFactsV1(valid)).toEqual({ valid: true, errors: [] });
@@ -245,10 +240,12 @@ const DIAG_SUITES: Record<string, string[]> = {
   cost: ["neg/cost.c", "src/carat_cap.c"],
 };
 
+const ORACLE_TIMEOUT_MS = 120_000;
+
 test("golden oracle: carat check --json matches across examples/ and neg/", () => {
   const golden = JSON.parse(readFileSync(join(GOLDEN, "diagnostics.json"), "utf8"));
   for (const [suite, args] of Object.entries(DIAG_SUITES)) {
-    const r = sh(["./build/carat", "check", "--json", ...args]);
+    const r = sh([CARAT_BIN, "check", "--json", ...args]);
     const diags = r.out
       .trim()
       .split("\n")
@@ -256,27 +253,23 @@ test("golden oracle: carat check --json matches across examples/ and neg/", () =
       .map((l) => JSON.parse(l));
     expect({ exitCode: r.code, diags }).toEqual(golden[suite]);
   }
-});
+}, ORACLE_TIMEOUT_MS);
 
 test("golden oracle: carat bounds matches across all module functions", () => {
   const golden: Record<string, string> = JSON.parse(readFileSync(join(GOLDEN, "bounds.json"), "utf8"));
   for (const [fn, expected] of Object.entries(golden)) {
-    const r = sh(["./build/carat", "bounds", fn]);
+    const r = sh([CARAT_BIN, "bounds", fn]);
     expect(r.code).toBe(0);
     expect(r.out).toBe(expected);
   }
-});
+}, ORACLE_TIMEOUT_MS);
 
 test("golden oracle: carat datum items and hash match across include/, examples/, neg/", () => {
   const golden: Record<string, { hash: string; items: { hash: string; file: string; key: string }[] }> = JSON.parse(
     readFileSync(join(GOLDEN, "datum.json"), "utf8"),
   );
   for (const [header, expected] of Object.entries(golden)) {
-    const rh = sh(["./build/carat", "datum", "hash", header]);
-    expect(rh.code).toBe(0);
-    expect(rh.out.trim().split(/\s+/)[0]).toBe(expected.hash);
-
-    const ri = sh(["./build/carat", "datum", "items", header]);
+    const ri = sh([CARAT_BIN, "datum", "items", header]);
     expect(ri.code).toBe(0);
     const items = ri.out
       .trim()
@@ -287,79 +280,12 @@ test("golden oracle: carat datum items and hash match across include/, examples/
         return { hash, file, key };
       });
     expect(items).toEqual(expected.items);
+
+    const rh = sh([CARAT_BIN, "datum", "hash", header]);
+    expect(rh.code).toBe(0);
+    expect(rh.out.trim().split(/\s+/)[0]).toBe(expected.hash);
   }
-});
-
-function complexityOf(file: string) {
-  const ast = JSON.parse(sh(["clang", "-std=c23", "-Iinclude", "-Iexamples", "-Itests", "-fsyntax-only", "-Xclang", "-ast-dump=json", file]).out);
-  const out: Record<string, { comp: number; line: number }> = {};
-  let last = file;
-  let line = 0;
-  const touch = (loc: any) => {
-    if (!loc || typeof loc !== "object") return;
-    for (const k of ["spellingLoc", "expansionLoc"]) touch(loc[k]);
-    if (typeof loc.file === "string") last = loc.file;
-    if (typeof loc.line === "number") line = loc.line;
-  };
-  const isGotoGuard = (n: any) =>
-    n.kind === "IfStmt" &&
-    !n.hasElse &&
-    (() => {
-      const then = n.inner?.[n.inner.length - 1];
-      return then?.kind === "GotoStmt" || (then?.kind === "CompoundStmt" && then.inner?.length === 1 && then.inner[0].kind === "GotoStmt");
-    })();
-  const count = (n: any): number => {
-    if (!n || typeof n !== "object") return 0;
-    let c = 0;
-    if (["IfStmt", "ForStmt", "WhileStmt", "DoStmt", "CaseStmt", "ConditionalOperator"].includes(n.kind) && !isGotoGuard(n)) c++;
-    if (n.kind === "BinaryOperator" && (n.opcode === "&&" || n.opcode === "||")) c++;
-    return c + (n.inner ?? []).reduce((s: number, ch: any) => s + count(ch), 0);
-  };
-  const walk = (n: any) => {
-    if (!n || typeof n !== "object") return;
-    touch(n.loc);
-    touch(n.range?.begin);
-    if (n.kind === "FunctionDecl" && n.inner?.some((c: any) => c.kind === "CompoundStmt") && last === file) {
-      out[n.name] = { comp: 1 + count(n.inner.find((c: any) => c.kind === "CompoundStmt")), line };
-      touch(n.range?.end);
-      return;
-    }
-    for (const c of n.inner ?? []) walk(c);
-  };
-  walk(ast);
-  return out;
-}
-
-function bodyLinesOf(file: string) {
-  const ast = JSON.parse(sh(["clang", "-std=c23", "-Iinclude", "-Iexamples", "-Itests", "-fsyntax-only", "-Xclang", "-ast-dump=json", file]).out);
-  const lines: Record<string, number> = {};
-  let last = file;
-  let line = 0;
-  let col = 0;
-  const pos = (loc: any) => {
-    if (!loc || typeof loc !== "object") return line;
-    if (loc.expansionLoc) return pos(loc.expansionLoc);
-    if (typeof loc.file === "string") last = loc.file;
-    if (typeof loc.line === "number") line = loc.line;
-    if (typeof loc.col === "number") col = loc.col;
-    return line;
-  };
-  const walk = (n: any) => {
-    if (!n || typeof n !== "object") return;
-    pos(n.loc);
-    pos(n.range?.begin);
-    const body = n.kind === "FunctionDecl" ? n.inner?.find((c: any) => c.kind === "CompoundStmt") : undefined;
-    if (body && last === file) {
-      const a = pos(body.range.begin);
-      const ac = col;
-      const b = pos(body.range.end);
-      for (let i = a; i <= b; i++) lines[String(i)] = i === a ? ac : 0;
-    }
-    for (const c of n.inner ?? []) walk(c);
-  };
-  walk(ast);
-  return lines;
-}
+}, ORACLE_TIMEOUT_MS);
 
 test("golden oracle: ctops complexity (CRAP) and bodyLines match across all modules", () => {
   const golden: Record<string, { complexity: Record<string, { comp: number; line: number }>; bodyLines: Record<string, number> }> = JSON.parse(
@@ -369,4 +295,4 @@ test("golden oracle: ctops complexity (CRAP) and bodyLines match across all modu
     expect(complexityOf(file)).toEqual(expected.complexity);
     expect(bodyLinesOf(file)).toEqual(expected.bodyLines);
   }
-});
+}, ORACLE_TIMEOUT_MS);

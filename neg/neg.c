@@ -31,7 +31,10 @@ void neg_raw_thread(void) {
 }
 carat_cap_clock neg_grant(void) { return carat_grant_clock(); }
 bool neg_parser(carat_untrusted_bytes raw) { return raw._len > 0; }
-size_t neg_foreign(const char *s) { return strlcpy(NULL, s, 0); }
+size_t neg_foreign(const char *s) {
+  char b[1];
+  return strlcpy(b, s, 0);
+}
 bool neg_take_twice(ratelimit_bucket *b, carat_instant now) {
   return ratelimit_take(b, now) && ratelimit_take(b, now);
 }

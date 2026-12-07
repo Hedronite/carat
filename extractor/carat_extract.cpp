@@ -43,6 +43,8 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
+#include <regex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -315,6 +317,31 @@ static std::string ptr_id(const void *p) {
   return os.str();
 }
 
+static std::optional<std::string> runtime_tree_rel(fs::path abs) {
+  struct Root {
+    const char *env;
+    const char *prefix;
+  };
+  static const Root roots[] = {
+      {"CARAT_INCLUDE_DIR", "include/"},
+      {"CARAT_RUNTIME_DIR", "src/"},
+  };
+  std::error_code ec;
+  abs = fs::weakly_canonical(abs, ec);
+  if (ec) return std::nullopt;
+  for (const Root &r : roots) {
+    const char *env = std::getenv(r.env);
+    if (!env || !*env) continue;
+    fs::path root = fs::weakly_canonical(fs::path(env), ec);
+    if (ec || root.empty()) continue;
+    std::error_code rel_ec;
+    auto tail = fs::relative(abs, root, rel_ec);
+    if (rel_ec || tail.empty() || tail.native().rfind("..", 0) == 0) continue;
+    return std::string(r.prefix) + tail.generic_string();
+  }
+  return std::nullopt;
+}
+
 static std::string norm_path(std::string p) {
   if (p.empty()) return p;
   std::error_code ec;
@@ -326,6 +353,9 @@ static std::string norm_path(std::string p) {
       if (!ec && !rel.empty() && rel.native().rfind("..", 0) != 0)
         p = rel.generic_string();
     }
+  }
+  if (!p.empty() && p[0] == '/') {
+    if (auto rt = runtime_tree_rel(fs::path(p))) p = *rt;
   }
   if (p.rfind("./", 0) == 0) p = p.substr(2);
   return p;
@@ -1047,10 +1077,87 @@ static bool is_goto_guard(const IfStmt *IS) {
   return false;
 }
 
-static std::string canonicalize_ast_dump_line(const std::string &line) {
+static std::string norm_pthread_typedef_values(std::string s) {
+  static const std::regex pthread_ty(
+      R"('(pthread_t|pthread_mutex_t|pthread_cond_t)':'[^']*')",
+      std::regex::optimize);
+  return std::regex_replace(s, pthread_ty, "'$1':'$1'");
+}
+
+// LP64 stdint typedefs desugar to unsigned long/long on Linux and unsigned long long/long long on
+// Darwin; normalize so datum hashes match across LP64 hosts.
+static std::string norm_lp64_stdint_desugar(std::string s) {
+  const std::string ph_ld = std::string(1, '\x01') + "CARAT_LD" + std::string(1, '\x01');
+  const std::string ph_ull = std::string(1, '\x01') + "CARAT_ULL" + std::string(1, '\x01');
+  const std::string ph_ll = std::string(1, '\x01') + "CARAT_LL" + std::string(1, '\x01');
+  const std::string ph_sz = std::string(1, '\x01') + "CARAT_SZ" + std::string(1, '\x01');
+  const std::string ph_ptrdiff = std::string(1, '\x01') + "CARAT_PTRDIFF" + std::string(1, '\x01');
+  const std::string ph_ssize = std::string(1, '\x01') + "CARAT_SSIZE" + std::string(1, '\x01');
+  const std::string ph_uintptr = std::string(1, '\x01') + "CARAT_UINTPTR" + std::string(1, '\x01');
+  const std::string ph_intptr = std::string(1, '\x01') + "CARAT_INTPTR" + std::string(1, '\x01');
+  auto replace_all = [](std::string &str, const std::string &from, const std::string &to) {
+    if (from.empty()) return;
+    size_t pos = 0;
+    while ((pos = str.find(from, pos)) != std::string::npos) {
+      str.replace(pos, from.size(), to);
+      pos += to.size();
+    }
+  };
+  // LP64: Linux desugars uint64/int64 typedef values with long, not long long. Do not rewrite the
+  // typedef name token (e.g. keep 'uint32_t':'unsigned int').
+  replace_all(s, "'uint64_t':'unsigned long'", "'uint64_t':'unsigned long long'");
+  replace_all(s, "'int64_t':'long'", "'int64_t':'long long'");
+  replace_all(s, "'uint64_t *':'unsigned long *'", "'uint64_t *':'unsigned long long *'");
+  replace_all(s, "'int64_t *':'long *'", "'int64_t *':'long long *'");
+  replace_all(s, "'__uint64_t':'unsigned long'", "'__uint64_t':'unsigned long long'");
+  replace_all(s, "'__int64_t':'long'", "'__int64_t':'long long'");
+  // size_t / ptrdiff / ssize / pointer integers stay '…':'unsigned long' or '…':'long' on both hosts.
+  replace_all(s, "'size_t':'unsigned long'", ph_sz);
+  replace_all(s, "'ptrdiff_t':'long'", ph_ptrdiff);
+  replace_all(s, "'ssize_t':'long'", ph_ssize);
+  replace_all(s, "'uintptr_t':'unsigned long'", ph_uintptr);
+  replace_all(s, "'intptr_t':'long'", ph_intptr);
+  replace_all(s, "long double", ph_ld);
+  replace_all(s, "_Bool", "bool");
+  replace_all(s, "unsigned long long", ph_ull);
+  replace_all(s, "unsigned long int", "unsigned long long int");
+  replace_all(s, "unsigned long", "unsigned long long");
+  replace_all(s, ph_ull, "unsigned long long");
+  replace_all(s, "long long int", ph_ll);
+  replace_all(s, "long long unsigned", ph_ll);
+  replace_all(s, "long long", ph_ll);
+  replace_all(s, "long int", "long long int");
+  static const std::regex bare_long(R"(\blong\b)");
+  s = std::regex_replace(s, bare_long, "long long");
+  replace_all(s, ph_ll, "long long");
+  replace_all(s, ph_ld, "long double");
+  replace_all(s, ph_sz, "'size_t':'unsigned long'");
+  replace_all(s, ph_ptrdiff, "'ptrdiff_t':'long'");
+  replace_all(s, ph_ssize, "'ssize_t':'long'");
+  replace_all(s, ph_uintptr, "'uintptr_t':'unsigned long'");
+  replace_all(s, ph_intptr, "'intptr_t':'long'");
+  return s;
+}
+
+static unsigned dump_line_prefix_len(const std::string &line) {
   size_t i = 0;
   while (i < line.size() && (line[i] == '|' || line[i] == '`' || line[i] == ' ')) ++i;
-  unsigned depth = static_cast<unsigned>(i);
+  return static_cast<unsigned>(i);
+}
+
+static bool is_paren_expr_dump_line(const std::string &line) {
+  size_t i = 0;
+  while (i < line.size() && (line[i] == '|' || line[i] == '`' || line[i] == ' ')) ++i;
+  if (i < line.size() && line[i] == '-') ++i;
+  while (i < line.size() && line[i] == ' ') ++i;
+  return line.size() >= i + 9 && line.compare(i, 9, "ParenExpr") == 0;
+}
+
+static std::string canonicalize_ast_dump_line(const std::string &line, unsigned depth_override,
+                                              bool use_depth_override) {
+  size_t i = 0;
+  while (i < line.size() && (line[i] == '|' || line[i] == '`' || line[i] == ' ')) ++i;
+  unsigned depth = use_depth_override ? depth_override : static_cast<unsigned>(i);
   if (i < line.size() && line[i] == '-') ++i;
   std::string s = line.substr(i);
   // Strip hex pointer addresses and <...> source ranges outside quotes
@@ -1062,8 +1169,17 @@ static std::string canonicalize_ast_dump_line(const std::string &line) {
     else if (c == '\'' && !in_dq && (j == 0 || s[j - 1] != '\\')) in_sq = !in_sq;
     if (!in_dq && !in_sq) {
       if (c == '<') {
-        size_t end = s.find('>', j);
-        if (end != std::string::npos) { j = end; continue; }
+        int depth_a = 1;
+        size_t k = j + 1;
+        while (k < s.size() && depth_a > 0) {
+          if (s[k] == '<') ++depth_a;
+          else if (s[k] == '>') --depth_a;
+          ++k;
+        }
+        if (depth_a == 0) {
+          j = k - 1;
+          continue;
+        }
       }
       if (c == '0' && j + 2 < s.size() && s[j + 1] == 'x' && std::isxdigit(static_cast<unsigned char>(s[j + 2]))) {
         j += 2;
@@ -1091,6 +1207,8 @@ static std::string canonicalize_ast_dump_line(const std::string &line) {
     if (idx > 0) joined.push_back(' ');
     joined += kept[idx];
   }
+  joined = norm_pthread_typedef_values(joined);
+  joined = norm_lp64_stdint_desugar(joined);
   return std::to_string(depth) + ":" + joined;
 }
 
@@ -1109,7 +1227,7 @@ public:
   CaratASTVisitor(ASTContext &ctx) : Ctx(ctx), SM(ctx.getSourceManager()) {}
   bool shouldVisitImplicitCode() const { return true; }
 
-  std::string loc_file(SourceLocation L) {
+  std::string loc_file(SourceLocation L) const {
     if (L.isInvalid()) return "";
     PresumedLoc PL = SM.getPresumedLoc(SM.getExpansionLoc(L));
     return PL.isValid() ? norm_path(PL.getFilename()) : "";
@@ -1308,18 +1426,31 @@ public:
     return RecursiveASTVisitor<CaratASTVisitor>::TraverseVarDecl(VD);
   }
 
+  bool complexity_counts_in_user_code(const Stmt *S) const {
+    if (!S) return false;
+    SourceLocation L = S->getBeginLoc();
+    if (L.isInvalid()) return false;
+    if (SM.isInSystemHeader(L)) return false;
+    SourceLocation spell = SM.getSpellingLoc(L);
+    if (spell.isValid() && SM.isInSystemHeader(spell)) return false;
+    return is_project_file(loc_file(L));
+  }
+
   bool TraverseStmt(Stmt *S) {
     if (!S) return true;
     if (cur_body) {
       cur_body->node_kinds.push_back({S->getStmtClassName(), loc_line(S->getBeginLoc())});
     }
-    if (const auto *IS = dyn_cast<IfStmt>(S)) {
-      if (!is_goto_guard(IS)) ++cur_comp;
-    } else if (isa<ForStmt>(S) || isa<WhileStmt>(S) || isa<DoStmt>(S) ||
-               isa<CaseStmt>(S) || isa<ConditionalOperator>(S)) {
-      ++cur_comp;
-    } else if (const auto *BO = dyn_cast<BinaryOperator>(S)) {
-      if (BO->getOpcode() == BO_LAnd || BO->getOpcode() == BO_LOr) ++cur_comp;
+    const bool count_comp = complexity_counts_in_user_code(S);
+    if (count_comp) {
+      if (const auto *IS = dyn_cast<IfStmt>(S)) {
+        if (!is_goto_guard(IS)) ++cur_comp;
+      } else if (isa<ForStmt>(S) || isa<WhileStmt>(S) || isa<DoStmt>(S) ||
+                 isa<CaseStmt>(S) || isa<ConditionalOperator>(S)) {
+        ++cur_comp;
+      } else if (const auto *BO = dyn_cast<BinaryOperator>(S)) {
+        if (BO->getOpcode() == BO_LAnd || BO->getOpcode() == BO_LOr) ++cur_comp;
+      }
     }
 
     bool is_loop = isa<ForStmt>(S) || isa<WhileStmt>(S) || isa<DoStmt>(S);
@@ -1510,8 +1641,26 @@ public:
         std::istringstream iss(dump);
         std::string line;
         std::vector<std::string> canon_lines;
+        struct ParenSkip {
+          unsigned raw;
+          unsigned child_delta;
+        };
+        std::vector<ParenSkip> paren_stack;
         while (std::getline(iss, line)) {
-          if (!line.empty()) canon_lines.push_back(canonicalize_ast_dump_line(line));
+          if (line.empty()) continue;
+          unsigned raw = dump_line_prefix_len(line);
+          while (!paren_stack.empty() && raw <= paren_stack.back().raw) paren_stack.pop_back();
+          if (is_paren_expr_dump_line(line)) {
+            paren_stack.push_back({raw, 0});
+            continue;
+          }
+          unsigned drop = 0;
+          for (auto &frame : paren_stack) {
+            if (frame.child_delta == 0 && raw > frame.raw) frame.child_delta = raw - frame.raw;
+            drop += frame.child_delta;
+          }
+          const unsigned adj = raw >= drop ? raw - drop : 0;
+          canon_lines.push_back(canonicalize_ast_dump_line(line, adj, true));
         }
         std::string kind = D->getDeclKindName();
         kind += "Decl";
