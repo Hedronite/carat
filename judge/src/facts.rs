@@ -11,6 +11,15 @@ pub const GUARDS: &[&str] = &[
     "-fsanitize=signed-integer-overflow,unsigned-integer-overflow,shift,integer-divide-by-zero,bounds,implicit-integer-truncation,pointer-overflow",
     "-fsanitize-trap=all",
 ];
+#[cfg(target_os = "linux")]
+pub const LINUX_POSIX: &[&str] = &["-D_DEFAULT_SOURCE"];
+#[cfg(not(target_os = "linux"))]
+pub const LINUX_POSIX: &[&str] = &[];
+#[cfg(target_os = "macos")]
+pub const DARWIN_FORTIFY: &[&str] = &["-D_FORTIFY_SOURCE=0"];
+#[cfg(not(target_os = "macos"))]
+pub const DARWIN_FORTIFY: &[&str] = &[];
+
 pub const WARN_NO_WERROR: &[&str] = &[
     "-Wall",
     "-Wextra",
@@ -373,6 +382,8 @@ pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
     let pass_arg = format!("-fpass-plugin={plugin}");
     let mut cmd = Command::new(&cfg.analysis_cc);
     cmd.arg(STD).args(cfg.include_args());
+    cmd.args(LINUX_POSIX);
+    cmd.args(DARWIN_FORTIFY);
     if is_header {
         cmd.args([
             "-x",
@@ -387,15 +398,20 @@ pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
             file,
         ]);
     } else {
-        cmd.arg("-O0")
-            .args(GUARDS)
+        cmd.arg("-O0");
+        cmd.args(GUARDS)
             .args(WARN_NO_WERROR)
             .arg(&plugin_arg)
             .arg(&pass_arg)
             .args(["-S", "-emit-llvm", "-o", "/dev/null", file]);
     }
     cmd.env("CARAT_FACTS_OUT", &out)
-        .env("CARAT_INCLUDE", cfg.carat_include_env());
+        .env("CARAT_INCLUDE", cfg.carat_include_env())
+        .env("CARAT_INCLUDE_DIR", &cfg.include_dir)
+        .env("CARAT_RUNTIME_DIR", &cfg.runtime_dir)
+        .env("NIX_HARDENING_ENABLE", "")
+        .env("NIX_CFLAGS_COMPILE", "")
+        .env("NIX_LDFLAGS", "");
     let output = cmd.output().map_err(|e| format!("spawn clang: {e}"))?;
     if !Path::new(&out).exists() {
         return Err(format!(

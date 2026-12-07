@@ -38,6 +38,7 @@ function effectiveToolchain() {
 }
 
 const gateCc = () => effectiveToolchain().cc;
+const extraCflags = () => (process.env.CARAT_EXTRA_CFLAGS ?? "").split(/\s+/).filter(Boolean);
 
 function resolveLLVMTool(envVar: string, names: string[], xcrunName: string): string[] | null {
   const fromEnv = process.env[envVar];
@@ -137,7 +138,7 @@ async function build() {
   mkdirSync(`${OUT}/obj`, { recursive: true });
   const failures: string[] = [];
   for (const f of [...prodFiles, "examples/main.c"]) {
-    const r = sh([gateCc(), STD, ...WARN, ...GUARDS, ...INC, "-O2", "-fno-strict-aliasing", "-c", f, "-o", `${OUT}/obj/${basename(f, ".c")}.o`]);
+    const r = sh([gateCc(), STD, ...WARN, ...GUARDS, ...extraCflags(), ...INC, "-O2", "-fno-strict-aliasing", "-c", f, "-o", `${OUT}/obj/${basename(f, ".c")}.o`]);
     if (r.code !== 0) { failures.push(`${f}:\n${head(r.err, 6)}`); S.buildErr += r.err; }
   }
   return failures.length ? { outcome: "fail" as Outcome, detail: `${failures.length} file(s) do not build with the pinned flags\n${failures.join("\n")}` }
@@ -147,7 +148,7 @@ async function build() {
 // ---------------------------------------------------------------- 3. tests: one run feeds coverage, CRAP and mutation
 function buildTest(m: { name: string }, flags: string[], out: string, moduleOverride?: [string, string]) {
   const srcs = prodFiles.map((f) => (moduleOverride && f === moduleOverride[0] ? moduleOverride[1] : f));
-  return sh([gateCc(), STD, ...TEST_WARN, ...INC, ...flags, testOf(m), ...srcs, "-o", out, "-lpthread"]);
+  return sh([gateCc(), STD, ...TEST_WARN, ...extraCflags(), ...INC, ...flags, testOf(m), ...srcs, "-o", out, "-lpthread"]);
 }
 async function tests() {
   rmSync(`${OUT}/prof`, { recursive: true, force: true });
@@ -327,14 +328,14 @@ async function mutation() {
   const testObj = new Map<string, string>();
   for (const f of prodFiles) {
     const o = `${objDir}/${basename(f, ".c")}.o`;
-    const b = sh(["clang", STD, ...INC, ...mutFlags, "-c", f, "-o", o]);
+    const b = sh([gateCc(), STD, ...INC, ...extraCflags(), ...mutFlags, "-c", f, "-o", o]);
     if (b.code !== 0) return { outcome: "fail" as Outcome, detail: `${f}: object build failed for mutation` };
     modObj.set(f, o);
   }
   for (const m of modules) {
     if (!existsSync(testOf(m))) continue;
     const o = `${objDir}/${m.name}_test.o`;
-    const b = sh(["clang", STD, ...TEST_WARN, ...INC, "-O0", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-c", testOf(m), "-o", o]);
+    const b = sh([gateCc(), STD, ...TEST_WARN, ...INC, ...extraCflags(), "-O0", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-c", testOf(m), "-o", o]);
     if (b.code !== 0) return { outcome: "fail" as Outcome, detail: `${m.name}: test object build failed for mutation` };
     testObj.set(m.name, o);
   }
@@ -354,7 +355,7 @@ async function mutation() {
     mkdirSync(base, { recursive: true });
     // the unmutated binary must pass before (and after) the mutants
     const allObjs = prodFiles.map((f) => modObj.get(f)!);
-    const ub = sh(["clang", ...mutFlags, testObj.get(m.name)!, ...allObjs, "-o", `${base}/unmutated`, "-lpthread"]);
+    const ub = sh([gateCc(), ...mutFlags, testObj.get(m.name)!, ...allObjs, "-o", `${base}/unmutated`, "-lpthread"]);
     if (ub.code !== 0 || sh([`${base}/unmutated`], { timeout: 60000 }).code !== 0)
       return { outcome: "fail" as Outcome, detail: `${m.name}: the unmutated test does not pass under the guards` };
     const otherObjs = prodFiles.filter((f) => f !== m.file).map((f) => modObj.get(f)!);
@@ -369,7 +370,7 @@ async function mutation() {
         mkdirSync(dir, { recursive: true });
         const mf = `${dir}/${basename(m.file)}`;
         writeFileSync(mf, lines.join("\n"));
-        const b = await shAsync(["clang", STD, ...INC, ...mutFlags, mf, testObj.get(m.name)!, ...otherObjs, "-o", `${dir}/t`, "-lpthread"]);
+        const b = await shAsync([gateCc(), STD, ...INC, ...extraCflags(), ...mutFlags, mf, testObj.get(m.name)!, ...otherObjs, "-o", `${dir}/t`, "-lpthread"]);
         if (b.code !== 0) { results.push({ ...mu, status: "not-viable" }); return; }
         const r = await shAsync([`${dir}/t`], 2500);
         results.push({ ...mu, status: r.code === 0 ? "survived" : "killed" });
@@ -479,8 +480,8 @@ async function spec() {
 async function memory() {
   const found: string[] = [];
   for (const f of prodFiles) {
-    const r = sh([gateCc(), "--analyze", STD, ...INC, "-Xanalyzer", "-analyzer-output=text", f, "-o", "/dev/null"]);
-    for (const w of r.err.split("\n").filter((l) => /warning:/.test(l) && !/argument unused during compilation/.test(l))) {
+    const r = sh([gateCc(), "-Qunused-arguments", "--analyze", STD, ...extraCflags(), ...INC, "-Xanalyzer", "-analyzer-output=text", f, "-o", "/dev/null"]);
+    for (const w of r.err.split("\n").filter((l) => /warning:/.test(l) && !/argument unused during compilation/.test(l) && !/'linker' input unused/.test(l))) {
       found.push(w.trim());
       S.memFindings.push({ checker: w.match(/\[([\w.]+)\]\s*$/)?.[1] ?? "unknown", text: w.trim() });
     }
@@ -497,7 +498,7 @@ async function parity() {
     let ok = true;
     for (const f of prodFiles) {
       const o = `${objDir}/${basename(f, ".c")}.o`;
-      const b = sh([gateCc(), STD, ...TEST_WARN, ...INC, opt, ...GUARDS, "-c", f, "-o", o]);
+      const b = sh([gateCc(), STD, ...TEST_WARN, ...extraCflags(), ...INC, opt, ...GUARDS, "-c", f, "-o", o]);
       if (b.code !== 0) { diffs.push(`${f} ${opt}: does not build\n${head(b.err, 4)}`); ok = false; break; }
       objs.push(o);
     }
@@ -505,7 +506,7 @@ async function parity() {
     for (const m of modules) {
       if (!S.testOut[m.name]) continue;
       const bin = `${OUT}/bin/${m.name}${opt}`;
-      const b = sh([gateCc(), STD, ...TEST_WARN, ...INC, opt, ...GUARDS, testOf(m), ...objs, "-o", bin, "-lpthread"]);
+      const b = sh([gateCc(), STD, ...TEST_WARN, ...extraCflags(), ...INC, opt, ...GUARDS, testOf(m), ...objs, "-o", bin, "-lpthread"]);
       if (b.code !== 0) { diffs.push(`${m.name} ${opt}: does not build\n${head(b.err, 4)}`); continue; }
       const r = sh([bin], { timeout: 120000 });
       const ref = S.testOut[m.name]!;
