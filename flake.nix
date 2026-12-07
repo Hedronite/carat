@@ -279,10 +279,7 @@
             src = self;
             header = "examples/ratelimit.h";
             impl = "examples/ratelimit.c";
-            lockfile =
-              if system == "x86_64-linux"
-              then "${self}/nix/x86_64-linux/datum.lock"
-              else "${self}/datum.lock";
+            lockfile = "${self}/datum.lock";
           };
         }
       );
