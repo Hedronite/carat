@@ -112,7 +112,7 @@
                 export CARAT_INCLUDE_DIR="$TMPDIR/work/include"
                 export CARAT_RUNTIME_DIR="$TMPDIR/work/src"
                 ${if isDarwin then "" else ''
-                  export CARAT_ANALYSIS_CC="${llvm.clang}/bin/clang -O2"
+                  export CARAT_ANALYSIS_CC="${llvm.clang}/bin/clang"
                 ''}
 
                 ${carat}/bin/carat datum diff \
