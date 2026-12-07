@@ -6,23 +6,6 @@ on:
   pull_request:
 
 jobs:
-  export-linux-golden:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: DeterminateSystems/determinate-nix-action@v3
-      - name: Build linux oracle golden
-        run: nix build .#packages.x86_64-linux.oracle-golden --print-build-logs
-      - name: Stage artifact
-        run: |
-          OUT=$(nix build .#packages.x86_64-linux.oracle-golden --print-out-paths)
-          mkdir -p staging
-          cp -a "$OUT/." staging/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux-oracle-golden
-          path: staging/
-
   nix:
     runs-on: ubuntu-latest
     steps:

@@ -17,7 +17,8 @@
         let
           pkgs = import nixpkgs { inherit system; };
           llvm = pkgs.llvmPackages_23;
-          isDarwin = pkgs.stdenv.isDarwin;
+          isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
+          checkHardening = { hardeningDisable = [ "all" ]; };
           pluginFile = if isDarwin then "carat_extract.dylib" else "carat_extract.so";
 
           carat-runtime = pkgs.stdenv.mkDerivation {
@@ -76,7 +77,8 @@
                 --set-default CARAT_EXTRACTOR_PLUGIN ${carat-extract}/lib/${pluginFile} \
                 --set-default CARAT_CBMC ${pkgs.cbmc}/bin/cbmc \
                 --set-default CARAT_INCLUDE_DIR ${carat-runtime}/include \
-                --set-default CARAT_RUNTIME_DIR ${carat-runtime}/src
+                --set-default CARAT_RUNTIME_DIR ${carat-runtime}/src \
+                --set-default NIX_HARDENING_ENABLE ""
             '';
           };
 
@@ -93,7 +95,7 @@
               stdInc = "-I . -I include -I examples";
               incFlags = "${stdInc} ${pkgs.lib.concatStringsSep " " (map (d: "-I ${d}") extraIncludes)}";
             in
-            pkgs.stdenv.mkDerivation {
+            pkgs.stdenv.mkDerivation (({
               pname = "carat-datum-${name}";
               version = "0.2.0";
               inherit src;
@@ -158,7 +160,7 @@
                 runHook postBuild
               '';
               installPhase = ":";
-            };
+            }) // checkHardening);
 
           gateEnv = ''
             export HOME="$TMPDIR/home"
@@ -178,10 +180,8 @@
             export CARAT_SKIP_DOCKER_PARITY=1
             export CARAT_SKIP_LEAN=1
             export CARAT_NO_FACTS_CACHE=1
-            ${if isDarwin then "" else ''
-              export CARAT_EXTRA_CFLAGS="-D_POSIX_C_SOURCE=200809L"
-              export CARAT_GOLDEN_DIR="$WORK/tests/golden/x86_64-linux"
-            ''}
+            ${if isDarwin then "" else ''export CARAT_EXTRA_CFLAGS="-D_POSIX_C_SOURCE=200809L"''}
+            export NIX_HARDENING_ENABLE=""
           '';
           sandboxWork = ''
             WORK="$TMPDIR/work"
@@ -199,6 +199,7 @@
             carat-extract
             carat-runtime
             buildDatum
+            checkHardening
             gateEnv
             sandboxWork
             ;
@@ -213,25 +214,6 @@
         {
           inherit (s) carat carat-extract carat-runtime;
           default = s.carat;
-          oracle-golden = s.pkgs.stdenv.mkDerivation {
-            pname = "carat-oracle-golden";
-            version = "0.2.0";
-            src = self;
-            nativeBuildInputs = [ s.pkgs.bun s.carat ];
-            dontConfigure = true;
-            buildPhase = ''
-              runHook preBuild
-              ${s.sandboxWork}
-              ${s.gateEnv}
-              export CARAT_GOLDEN_DIR="$TMPDIR/golden"
-              mkdir -p "$CARAT_GOLDEN_DIR"
-              ${s.pkgs.bun}/bin/bun tools/regen-oracle-golden.ts
-              mkdir -p $out
-              cp -r "$CARAT_GOLDEN_DIR/." "$out/"
-              runHook postBuild
-            '';
-            installPhase = "true";
-          };
         }
       );
 
@@ -245,7 +227,7 @@
           s = perSystem system;
         in
         {
-          bun-test = s.pkgs.stdenv.mkDerivation {
+          bun-test = s.pkgs.stdenv.mkDerivation (({
             pname = "carat-bun-test";
             version = "0.2.0";
             src = self;
@@ -266,9 +248,9 @@
               mkdir -p $out
               touch $out/pass
             '';
-          };
+          }) // s.checkHardening);
 
-          ctops-sandbox = s.pkgs.stdenv.mkDerivation {
+          ctops-sandbox = s.pkgs.stdenv.mkDerivation (({
             pname = "carat-ctops-sandbox";
             version = "0.2.0";
             src = self;
@@ -295,17 +277,14 @@
               mkdir -p $out
               touch $out/pass
             '';
-          };
+          }) // s.checkHardening);
 
           build-datum-ratelimit = s.buildDatum {
             name = "ratelimit";
             src = self;
             header = "examples/ratelimit.h";
             impl = "examples/ratelimit.c";
-            lockfile =
-              if system == "x86_64-linux"
-              then "${self}/nix/x86_64-linux/datum.lock"
-              else "${self}/datum.lock";
+            lockfile = "${self}/datum.lock";
           };
         }
       );
@@ -333,7 +312,7 @@
             ];
             shellHook = ''
               export CARAT_BIN="${s.carat}/bin/carat"
-              export CARAT_EXTRACTOR_PLUGIN="${s.carat-extract}/lib/${if s.pkgs.stdenv.isDarwin then "carat_extract.dylib" else "carat_extract.so"}"
+              export CARAT_EXTRACTOR_PLUGIN="${s.carat-extract}/lib/${if s.pkgs.stdenv.hostPlatform.isDarwin then "carat_extract.dylib" else "carat_extract.so"}"
               export CARAT_CC="${s.llvm.clang}/bin/clang"
               export CARAT_ANALYSIS_CC="${s.llvm.clang}/bin/clang"
               export CARAT_CBMC="${s.pkgs.cbmc}/bin/cbmc"

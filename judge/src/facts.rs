@@ -11,6 +11,11 @@ pub const GUARDS: &[&str] = &[
     "-fsanitize=signed-integer-overflow,unsigned-integer-overflow,shift,integer-divide-by-zero,bounds,implicit-integer-truncation,pointer-overflow",
     "-fsanitize-trap=all",
 ];
+#[cfg(target_os = "linux")]
+pub const LINUX_POSIX: &[&str] = &["-D_POSIX_C_SOURCE=200809L"];
+#[cfg(not(target_os = "linux"))]
+pub const LINUX_POSIX: &[&str] = &[];
+
 pub const WARN_NO_WERROR: &[&str] = &[
     "-Wall",
     "-Wextra",
@@ -373,6 +378,7 @@ pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
     let pass_arg = format!("-fpass-plugin={plugin}");
     let mut cmd = Command::new(&cfg.analysis_cc);
     cmd.arg(STD).args(cfg.include_args());
+    cmd.args(LINUX_POSIX);
     if is_header {
         cmd.args([
             "-x",
@@ -388,9 +394,6 @@ pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
         ]);
     } else {
         cmd.arg("-O0");
-        if cfg!(target_os = "linux") {
-            cmd.arg("-Wno-#warnings");
-        }
         cmd.args(GUARDS)
             .args(WARN_NO_WERROR)
             .arg(&plugin_arg)

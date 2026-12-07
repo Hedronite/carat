@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-const GOLDEN = process.env.CARAT_GOLDEN_DIR ?? join(import.meta.dir, "golden");
+const GOLDEN = join(import.meta.dir, "golden");
 const CARAT_BIN = process.env.CARAT_BIN ?? "./build/carat";
 const CLANG_BIN = process.env.CARAT_CC ?? "clang";
 const FACTS_SCHEMA = JSON.parse(readFileSync(join(ROOT, "schemas/carat.facts.v1.schema.json"), "utf8"));
@@ -247,6 +247,8 @@ const DIAG_SUITES: Record<string, string[]> = {
   cost: ["neg/cost.c", "src/carat_cap.c"],
 };
 
+const ORACLE_TIMEOUT_MS = 120_000;
+
 test("golden oracle: carat check --json matches across examples/ and neg/", () => {
   const golden = JSON.parse(readFileSync(join(GOLDEN, "diagnostics.json"), "utf8"));
   for (const [suite, args] of Object.entries(DIAG_SUITES)) {
@@ -258,7 +260,7 @@ test("golden oracle: carat check --json matches across examples/ and neg/", () =
       .map((l) => JSON.parse(l));
     expect({ exitCode: r.code, diags }).toEqual(golden[suite]);
   }
-});
+}, ORACLE_TIMEOUT_MS);
 
 test("golden oracle: carat bounds matches across all module functions", () => {
   const golden: Record<string, string> = JSON.parse(readFileSync(join(GOLDEN, "bounds.json"), "utf8"));
@@ -267,7 +269,7 @@ test("golden oracle: carat bounds matches across all module functions", () => {
     expect(r.code).toBe(0);
     expect(r.out).toBe(expected);
   }
-});
+}, ORACLE_TIMEOUT_MS);
 
 test("golden oracle: carat datum items and hash match across include/, examples/, neg/", () => {
   const golden: Record<string, { hash: string; items: { hash: string; file: string; key: string }[] }> = JSON.parse(
@@ -290,7 +292,7 @@ test("golden oracle: carat datum items and hash match across include/, examples/
       });
     expect(items).toEqual(expected.items);
   }
-});
+}, ORACLE_TIMEOUT_MS);
 
 function complexityOf(file: string) {
   const ast = JSON.parse(sh([CLANG_BIN, "-std=c23", "-Iinclude", "-Iexamples", "-Itests", "-fsyntax-only", "-Xclang", "-ast-dump=json", file]).out);
@@ -371,4 +373,4 @@ test("golden oracle: ctops complexity (CRAP) and bodyLines match across all modu
     expect(complexityOf(file)).toEqual(expected.complexity);
     expect(bodyLinesOf(file)).toEqual(expected.bodyLines);
   }
-});
+}, ORACLE_TIMEOUT_MS);

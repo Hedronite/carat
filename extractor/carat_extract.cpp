@@ -43,6 +43,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <regex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -1047,6 +1048,36 @@ static bool is_goto_guard(const IfStmt *IS) {
   return false;
 }
 
+// LP64 stdint typedefs desugar to unsigned long/long on Linux and unsigned long long/long long on
+// Darwin; normalize so datum hashes match across LP64 hosts.
+static std::string norm_lp64_stdint_desugar(std::string s) {
+  const std::string ph_ld = std::string(1, '\x01') + "CARAT_LD" + std::string(1, '\x01');
+  const std::string ph_ull = std::string(1, '\x01') + "CARAT_ULL" + std::string(1, '\x01');
+  const std::string ph_ll = std::string(1, '\x01') + "CARAT_LL" + std::string(1, '\x01');
+  auto replace_all = [](std::string &str, const std::string &from, const std::string &to) {
+    if (from.empty()) return;
+    size_t pos = 0;
+    while ((pos = str.find(from, pos)) != std::string::npos) {
+      str.replace(pos, from.size(), to);
+      pos += to.size();
+    }
+  };
+  replace_all(s, "long double", ph_ld);
+  replace_all(s, "unsigned long long", ph_ull);
+  replace_all(s, "unsigned long int", "unsigned long long int");
+  replace_all(s, "unsigned long", "unsigned long long");
+  replace_all(s, ph_ull, "unsigned long long");
+  replace_all(s, "long long int", ph_ll);
+  replace_all(s, "long long unsigned", ph_ll);
+  replace_all(s, "long long", ph_ll);
+  replace_all(s, "long int", "long long int");
+  static const std::regex bare_long(R"(\blong\b)");
+  s = std::regex_replace(s, bare_long, "long long");
+  replace_all(s, ph_ll, "long long");
+  replace_all(s, ph_ld, "long double");
+  return s;
+}
+
 static std::string canonicalize_ast_dump_line(const std::string &line) {
   size_t i = 0;
   while (i < line.size() && (line[i] == '|' || line[i] == '`' || line[i] == ' ')) ++i;
@@ -1091,6 +1122,9 @@ static std::string canonicalize_ast_dump_line(const std::string &line) {
     if (idx > 0) joined.push_back(' ');
     joined += kept[idx];
   }
+#if defined(__linux__)
+  joined = norm_lp64_stdint_desugar(joined);
+#endif
   return std::to_string(depth) + ":" + joined;
 }
 
