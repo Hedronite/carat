@@ -1048,6 +1048,13 @@ static bool is_goto_guard(const IfStmt *IS) {
   return false;
 }
 
+static std::string norm_pthread_typedef_values(std::string s) {
+  static const std::regex pthread_ty(
+      R"('(pthread_t|pthread_mutex_t|pthread_cond_t)':'[^']*')",
+      std::regex::optimize);
+  return std::regex_replace(s, pthread_ty, "'$1':'$1'");
+}
+
 // LP64 stdint typedefs desugar to unsigned long/long on Linux and unsigned long long/long long on
 // Darwin; normalize so datum hashes match across LP64 hosts.
 static std::string norm_lp64_stdint_desugar(std::string s) {
@@ -1171,9 +1178,8 @@ static std::string canonicalize_ast_dump_line(const std::string &line, unsigned 
     if (idx > 0) joined.push_back(' ');
     joined += kept[idx];
   }
-#if defined(__linux__)
+  joined = norm_pthread_typedef_values(joined);
   joined = norm_lp64_stdint_desugar(joined);
-#endif
   return std::to_string(depth) + ":" + joined;
 }
 

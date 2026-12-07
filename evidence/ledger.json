@@ -324,8 +324,8 @@
     "status": "accepted",
     "grade": "proven",
     "route": "cbmc 6.11 (bit-precise, cadical, loops fully unwound, objects <= 1 TiB)",
-    "seconds": 0.64,
-    "datum": "0e7e38d756b18481",
+    "seconds": 0.33,
+    "datum": "0750025408b59cb6",
     "habit": "f05833a165ca7dc9",
     "failures": []
   },
@@ -336,8 +336,8 @@
     "status": "accepted",
     "grade": "checked",
     "route": "cbmc 6.11 (bit-precise, cadical, loops fully unwound, objects <= 1 TiB); bounded to lengths <= 64, loops <= 70 (a loop without an invariant)",
-    "seconds": 88.58,
-    "datum": "0e7e38d756b18481",
+    "seconds": 54.09,
+    "datum": "0750025408b59cb6",
     "habit": "f05833a165ca7dc9",
     "failures": []
   },
@@ -348,8 +348,8 @@
     "status": "accepted",
     "grade": "checked",
     "route": "cbmc 6.11 (bit-precise, cadical, loops fully unwound, objects <= 1 TiB); bounded to lengths <= 64, loops <= 70 (a loop without an invariant)",
-    "seconds": 85.16,
-    "datum": "0e7e38d756b18481",
+    "seconds": 52.9,
+    "datum": "0750025408b59cb6",
     "habit": "f05833a165ca7dc9",
     "failures": []
   },
@@ -359,8 +359,8 @@
     "kind": "total",
     "grade": "proven",
     "route": "cbmc 6.11 (bit-precise, cadical, loops fully unwound, objects <= 1 TiB)",
-    "seconds": 0.35,
-    "datum": "0e7e38d756b18481",
+    "seconds": 0.17,
+    "datum": "0750025408b59cb6",
     "habit": "f05833a165ca7dc9",
     "failures": []
   },
@@ -370,8 +370,8 @@
     "kind": "total",
     "grade": "checked",
     "route": "cbmc 6.11 (bit-precise, cadical, loops fully unwound, objects <= 1 TiB); bounded to lengths <= 64, loops <= 70 (a loop without an invariant)",
-    "seconds": 21.81,
-    "datum": "0e7e38d756b18481",
+    "seconds": 12.57,
+    "datum": "0750025408b59cb6",
     "habit": "f05833a165ca7dc9",
     "failures": []
   },
@@ -381,8 +381,8 @@
     "kind": "total",
     "grade": "checked",
     "route": "cbmc 6.11 (bit-precise, cadical, loops fully unwound, objects <= 1 TiB); bounded to lengths <= 64, loops <= 70 (a loop without an invariant)",
-    "seconds": 24.17,
-    "datum": "0e7e38d756b18481",
+    "seconds": 13.78,
+    "datum": "0750025408b59cb6",
     "habit": "f05833a165ca7dc9",
     "failures": []
   }

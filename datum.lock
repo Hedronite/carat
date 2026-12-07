@@ -75,7 +75,7 @@
     "FunctionDecl:str8_slice": "169ef4df62d6b011",
     "Macro:STR8": "2a97aaf46fc29a27",
     "RecordDecl:#0": "2f6ad4d0c4ca2a61",
-    "StaticAssertDecl:#1": "8df158481f26c184",
+    "StaticAssertDecl:#1": "d9a74807f2efb5cc",
     "TypedefDecl:str8": "dbebebd44b47da26"
   }
 }

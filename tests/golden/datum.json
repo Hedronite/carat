@@ -130,7 +130,7 @@
     ]
   },
   "include/carat_task.h": {
-    "hash": "3f002303ddce2d55",
+    "hash": "4ff781fb0439bf46",
     "items": [
       {
         "hash": "f5d183c66df5c596",
@@ -153,12 +153,12 @@
         "key": "FunctionDecl:carat_scope_spawn"
       },
       {
-        "hash": "af4a2c47b556f784",
+        "hash": "87510a5b0ae189a6",
         "file": "include/carat_task.h",
         "key": "RecordDecl:#0"
       },
       {
-        "hash": "b0ccaffea134002a",
+        "hash": "9098dae7c2eaa766",
         "file": "include/carat_task.h",
         "key": "RecordDecl:carat_scope"
       },
@@ -168,7 +168,7 @@
         "key": "TypedefDecl:carat_child_"
       },
       {
-        "hash": "ba42e8a00d5b6993",
+        "hash": "18f8a18e6cf909a1",
         "file": "include/carat_task.h",
         "key": "TypedefDecl:carat_index_fn"
       },
@@ -490,7 +490,7 @@
     ]
   },
   "examples/str8.h": {
-    "hash": "0e7e38d756b18481",
+    "hash": "0750025408b59cb6",
     "items": [
       {
         "hash": "16ed7f7d7c78c216",
@@ -533,7 +533,7 @@
         "key": "RecordDecl:#0"
       },
       {
-        "hash": "8df158481f26c184",
+        "hash": "d9a74807f2efb5cc",
         "file": "examples/str8.h",
         "key": "StaticAssertDecl:#1"
       },
@@ -785,10 +785,10 @@
     ]
   },
   "neg/poire.h": {
-    "hash": "28393d2c6028a117",
+    "hash": "349b893ee2c79252",
     "items": [
       {
-        "hash": "bc74266844167695",
+        "hash": "972e68940152ee82",
         "file": "neg/poire.h",
         "key": "FunctionDecl:poire_lp64"
       },
