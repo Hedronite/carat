@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-const GOLDEN = join(import.meta.dir, "golden");
+const GOLDEN = process.env.CARAT_GOLDEN_DIR ?? join(import.meta.dir, "golden");
 const CARAT_BIN = process.env.CARAT_BIN ?? "./build/carat";
 const CLANG_BIN = process.env.CARAT_CC ?? "clang";
 const FACTS_SCHEMA = JSON.parse(readFileSync(join(ROOT, "schemas/carat.facts.v1.schema.json"), "utf8"));

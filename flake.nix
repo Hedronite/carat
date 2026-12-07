@@ -178,7 +178,10 @@
             export CARAT_SKIP_DOCKER_PARITY=1
             export CARAT_SKIP_LEAN=1
             export CARAT_NO_FACTS_CACHE=1
-            ${if isDarwin then "" else ''export CARAT_EXTRA_CFLAGS="-D_POSIX_C_SOURCE=200809L"''}
+            ${if isDarwin then "" else ''
+              export CARAT_EXTRA_CFLAGS="-D_POSIX_C_SOURCE=200809L"
+              export CARAT_GOLDEN_DIR="$WORK/tests/golden/x86_64-linux"
+            ''}
           '';
           sandboxWork = ''
             WORK="$TMPDIR/work"
@@ -210,6 +213,25 @@
         {
           inherit (s) carat carat-extract carat-runtime;
           default = s.carat;
+          oracle-golden = s.pkgs.stdenv.mkDerivation {
+            pname = "carat-oracle-golden";
+            version = "0.2.0";
+            src = self;
+            nativeBuildInputs = [ s.pkgs.bun s.carat ];
+            dontConfigure = true;
+            buildPhase = ''
+              runHook preBuild
+              ${s.sandboxWork}
+              ${s.gateEnv}
+              export CARAT_GOLDEN_DIR="$TMPDIR/golden"
+              mkdir -p "$CARAT_GOLDEN_DIR"
+              ${s.pkgs.bun}/bin/bun tools/regen-oracle-golden.ts
+              mkdir -p $out
+              cp -r "$CARAT_GOLDEN_DIR/." "$out/"
+              runHook postBuild
+            '';
+            installPhase = "true";
+          };
         }
       );
 

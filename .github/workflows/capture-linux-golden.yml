@@ -1,0 +1,26 @@
+name: Capture linux oracle golden
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: DeterminateSystems/determinate-nix-action@v3
+      - name: Build linux oracle golden
+        run: |
+          nix build .#packages.x86_64-linux.oracle-golden --print-build-logs
+      - name: Stage artifact
+        run: |
+          OUT=$(nix build .#packages.x86_64-linux.oracle-golden --print-out-paths)
+          mkdir -p tests/golden/x86_64-linux
+          cp -a "$OUT/." tests/golden/x86_64-linux/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-oracle-golden
+          path: tests/golden/x86_64-linux/
