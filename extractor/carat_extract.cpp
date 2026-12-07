@@ -1133,8 +1133,17 @@ static std::string canonicalize_ast_dump_line(const std::string &line, unsigned 
     else if (c == '\'' && !in_dq && (j == 0 || s[j - 1] != '\\')) in_sq = !in_sq;
     if (!in_dq && !in_sq) {
       if (c == '<') {
-        size_t end = s.find('>', j);
-        if (end != std::string::npos) { j = end; continue; }
+        int depth_a = 1;
+        size_t k = j + 1;
+        while (k < s.size() && depth_a > 0) {
+          if (s[k] == '<') ++depth_a;
+          else if (s[k] == '>') --depth_a;
+          ++k;
+        }
+        if (depth_a == 0) {
+          j = k - 1;
+          continue;
+        }
       }
       if (c == '0' && j + 2 < s.size() && s[j + 1] == 'x' && std::isxdigit(static_cast<unsigned char>(s[j + 2]))) {
         j += 2;

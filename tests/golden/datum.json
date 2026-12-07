@@ -1,9 +1,9 @@
 {
   "include/carat.h": {
-    "hash": "f5b9724c00721573",
+    "hash": "15f5db84e0473ed0",
     "items": [
       {
-        "hash": "abe653b01260f590",
+        "hash": "602f970ee053b3f3",
         "file": "include/carat.h",
         "key": "FunctionDecl:carat_add_ns"
       },
@@ -13,7 +13,7 @@
         "key": "FunctionDecl:carat_add_secs"
       },
       {
-        "hash": "350e7e537d86bc01",
+        "hash": "a496c5a82c97d6ac",
         "file": "include/carat.h",
         "key": "FunctionDecl:carat_instant_valid"
       },
@@ -33,7 +33,7 @@
         "key": "FunctionDecl:carat_sat_mul_u32"
       },
       {
-        "hash": "42022efa57739120",
+        "hash": "c25a31d7811aec7a",
         "file": "include/carat.h",
         "key": "FunctionDecl:carat_since"
       },
@@ -255,7 +255,7 @@
     ]
   },
   "examples/bytebuf.h": {
-    "hash": "d66079667adbbf8d",
+    "hash": "7dea0920829c5c3a",
     "items": [
       {
         "hash": "ac491ba30156b995",
@@ -273,7 +273,7 @@
         "key": "FunctionDecl:bytebuf_free"
       },
       {
-        "hash": "716f9c13526ef945",
+        "hash": "f569f51c93f079c3",
         "file": "examples/bytebuf.h",
         "key": "FunctionDecl:bytebuf_generate"
       },
@@ -293,7 +293,7 @@
         "key": "FunctionDecl:bytebuf_view"
       },
       {
-        "hash": "b1b596d680ebe407",
+        "hash": "af0b540fa66e741b",
         "file": "examples/bytebuf.h",
         "key": "FunctionDecl:law_bytebuf_append_concat"
       },
@@ -345,7 +345,7 @@
     ]
   },
   "examples/histo.h": {
-    "hash": "907554e13c79c4a1",
+    "hash": "6766474e13b37100",
     "items": [
       {
         "hash": "e6301836ce743d0c",
@@ -363,14 +363,14 @@
         "key": "FunctionDecl:histo_digest"
       },
       {
-        "hash": "dadf921f75fa978e",
+        "hash": "80bd79497aed0578",
         "file": "examples/histo.h",
         "key": "FunctionDecl:law_histo_digest_sensitive"
       }
     ]
   },
   "examples/port.h": {
-    "hash": "1af85cd0ace99912",
+    "hash": "fa87e0c9abc9973d",
     "items": [
       {
         "hash": "60b10b94fe4139ae",
@@ -378,7 +378,7 @@
         "key": "EnumDecl:#0"
       },
       {
-        "hash": "9862cffeeb133aca",
+        "hash": "be428411194881ed",
         "file": "examples/port.h",
         "key": "FunctionDecl:law_port_roundtrip"
       },
@@ -490,15 +490,15 @@
     ]
   },
   "examples/str8.h": {
-    "hash": "88a5d735f71ebd19",
+    "hash": "0e7e38d756b18481",
     "items": [
       {
-        "hash": "63e6bfef9706bab5",
+        "hash": "16ed7f7d7c78c216",
         "file": "examples/str8.h",
         "key": "FunctionDecl:law_str8_eq_is_bytewise"
       },
       {
-        "hash": "53de3855b769582f",
+        "hash": "0c004a780e06d509",
         "file": "examples/str8.h",
         "key": "FunctionDecl:law_str8_prefix_is_leading_bytes"
       },

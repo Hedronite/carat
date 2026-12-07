@@ -18,11 +18,11 @@
     "EnumDecl:#1": "ac491ba30156b995",
     "FunctionDecl:bytebuf_append": "b9da9a4c58228036",
     "FunctionDecl:bytebuf_free": "e33d5f53841d2dfc",
-    "FunctionDecl:bytebuf_generate": "716f9c13526ef945",
+    "FunctionDecl:bytebuf_generate": "f569f51c93f079c3",
     "FunctionDecl:bytebuf_join": "0fbe43389821ac29",
     "FunctionDecl:bytebuf_reserve": "4f3cbb55b4da1907",
     "FunctionDecl:bytebuf_view": "8809d04c53bafb17",
-    "FunctionDecl:law_bytebuf_append_concat": "b1b596d680ebe407",
+    "FunctionDecl:law_bytebuf_append_concat": "af0b540fa66e741b",
     "RecordDecl:#0": "8c6b6980f7be22b2",
     "TypedefDecl:bytebuf": "29be65eca59e2ce1",
     "TypedefDecl:bytebuf_error": "f3249fbbd649925a"
@@ -38,11 +38,11 @@
     "EnumDecl:#0": "e6301836ce743d0c",
     "FunctionDecl:histo_bytes": "b864fcdc3ab83404",
     "FunctionDecl:histo_digest": "a6eef4f78e1e969e",
-    "FunctionDecl:law_histo_digest_sensitive": "dadf921f75fa978e"
+    "FunctionDecl:law_histo_digest_sensitive": "80bd79497aed0578"
   },
   "examples/port.h": {
     "EnumDecl:#0": "60b10b94fe4139ae",
-    "FunctionDecl:law_port_roundtrip": "9862cffeeb133aca",
+    "FunctionDecl:law_port_roundtrip": "be428411194881ed",
     "FunctionDecl:port_parse": "e758d23bdd962238",
     "StaticAssertDecl:evidence_floor": "68aa750b3af628c4",
     "TypedefDecl:port_error": "83ec5c291ae2087b"
@@ -67,8 +67,8 @@
     "TypedefDecl:ratelimit_error": "479a991dbec18024"
   },
   "examples/str8.h": {
-    "FunctionDecl:law_str8_eq_is_bytewise": "63e6bfef9706bab5",
-    "FunctionDecl:law_str8_prefix_is_leading_bytes": "53de3855b769582f",
+    "FunctionDecl:law_str8_eq_is_bytewise": "16ed7f7d7c78c216",
+    "FunctionDecl:law_str8_prefix_is_leading_bytes": "0c004a780e06d509",
     "FunctionDecl:law_str8_slice_inside": "8f51560fe0a4267a",
     "FunctionDecl:str8_eq": "0dcd457d8bef593a",
     "FunctionDecl:str8_has_prefix": "94c56440876676db",
