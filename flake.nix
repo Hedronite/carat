@@ -169,6 +169,16 @@
                 runHook postBuild
               '';
               installPhase = ":";
+              # llvm-ar's deterministic mode zeroes uid/gid on normal members,
+              # and strip (in fixupPhase) regenerates the BSD __.SYMDEF member
+              # header with the current builder's uid/gid. Those differ per
+              # build user, so the archive is not reproducible until the table
+              # is zeroed. That has to happen after fixup, or strip undoes it.
+              # The first member header follows the 8-byte "!<arch>\n" magic;
+              # its uid and gid fields are the 12 bytes at offset 36.
+              postFixup = nixpkgs.lib.optionalString isDarwin ''
+                printf "0     0     " | dd of="$out/lib/lib${name}.a" bs=1 seek=36 conv=notrunc status=none
+              '';
             }) // checkHardening);
 
           gateEnv = ''
@@ -203,6 +213,10 @@
             mkdir -p $out/examples
             cp ${self}/examples/ratelimit.h ${self}/examples/ratelimit.c $out/examples/
           '';
+          spscRingAbiSrc = pkgs.runCommand "spsc-ring-abi-src" { } ''
+            mkdir -p $out/examples
+            cp ${self}/examples/spsc_ring.h ${self}/examples/spsc_ring.c $out/examples/
+          '';
         in
         {
           inherit
@@ -216,6 +230,7 @@
             gateEnv
             sandboxWork
             ratelimitAbiSrc
+            spscRingAbiSrc
             ;
         };
     in
@@ -298,6 +313,14 @@
             src = s.ratelimitAbiSrc;
             header = "examples/ratelimit.h";
             impl = "examples/ratelimit.c";
+            lockfile = "${self}/datum.lock";
+          };
+
+          build-datum-spsc-ring = s.buildDatum {
+            name = "spsc_ring";
+            src = s.spscRingAbiSrc;
+            header = "examples/spsc_ring.h";
+            impl = "examples/spsc_ring.c";
             lockfile = "${self}/datum.lock";
           };
 

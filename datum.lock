@@ -66,6 +66,22 @@
     "TypedefDecl:ratelimit_bucket": "213d7ce86ad81e95",
     "TypedefDecl:ratelimit_error": "479a991dbec18024"
   },
+  "examples/spsc_ring.h": {
+    "FunctionDecl:law_empty_pop_refuses": "b340db2a4cc4902a",
+    "FunctionDecl:law_full_push_refuses": "6171bd841b4f5bb2",
+    "FunctionDecl:law_push_pop_restores_len": "b944060c3c7097d5",
+    "FunctionDecl:law_push_then_pop_is_fifo": "c11f74c024d031b0",
+    "FunctionDecl:spsc_ring_init": "3d681eff560aced3",
+    "FunctionDecl:spsc_ring_invariant": "48942a523d8f9914",
+    "FunctionDecl:spsc_ring_len": "8947565f82441f27",
+    "FunctionDecl:spsc_ring_pop": "7d363cd3bc608db7",
+    "FunctionDecl:spsc_ring_push": "e2c3588290e3b2b9",
+    "Macro:SPSC_RING_CAP": "4b2623668a5f24f1",
+    "Macro:SPSC_RING_MASK": "70103d791e572d38",
+    "RecordDecl:#0": "8c206edb233bf174",
+    "StaticAssertDecl:evidence_floor": "98b91efd8e74096a",
+    "TypedefDecl:spsc_ring_t": "fa2fa5f98840af12"
+  },
   "examples/str8.h": {
     "FunctionDecl:law_str8_eq_is_bytewise": "16ed7f7d7c78c216",
     "FunctionDecl:law_str8_prefix_is_leading_bytes": "0c004a780e06d509",

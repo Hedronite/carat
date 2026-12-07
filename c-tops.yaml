@@ -18,6 +18,7 @@ toolchain:
 
 modules:                 # one class per module; main.c is the binary entry, not a module
   - { file: examples/ratelimit.c, class: library-core }
+  - { file: examples/spsc_ring.c, class: library-core }
   - { file: examples/port.c,      class: library-core }
   - { file: examples/str8.c,      class: library-core }
   - { file: examples/arena.c,     class: library-core }
