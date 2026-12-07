@@ -1054,6 +1054,11 @@ static std::string norm_lp64_stdint_desugar(std::string s) {
   const std::string ph_ld = std::string(1, '\x01') + "CARAT_LD" + std::string(1, '\x01');
   const std::string ph_ull = std::string(1, '\x01') + "CARAT_ULL" + std::string(1, '\x01');
   const std::string ph_ll = std::string(1, '\x01') + "CARAT_LL" + std::string(1, '\x01');
+  const std::string ph_sz = std::string(1, '\x01') + "CARAT_SZ" + std::string(1, '\x01');
+  const std::string ph_ptrdiff = std::string(1, '\x01') + "CARAT_PTRDIFF" + std::string(1, '\x01');
+  const std::string ph_ssize = std::string(1, '\x01') + "CARAT_SSIZE" + std::string(1, '\x01');
+  const std::string ph_uintptr = std::string(1, '\x01') + "CARAT_UINTPTR" + std::string(1, '\x01');
+  const std::string ph_intptr = std::string(1, '\x01') + "CARAT_INTPTR" + std::string(1, '\x01');
   auto replace_all = [](std::string &str, const std::string &from, const std::string &to) {
     if (from.empty()) return;
     size_t pos = 0;
@@ -1062,19 +1067,21 @@ static std::string norm_lp64_stdint_desugar(std::string s) {
       pos += to.size();
     }
   };
+  // LP64: Linux desugars uint64/int64 typedef values with long, not long long. Do not rewrite the
+  // typedef name token (e.g. keep 'uint32_t':'unsigned int').
+  replace_all(s, "'uint64_t':'unsigned long'", "'uint64_t':'unsigned long long'");
+  replace_all(s, "'int64_t':'long'", "'int64_t':'long long'");
+  replace_all(s, "'__uint64_t':'unsigned long'", "'__uint64_t':'unsigned long long'");
+  replace_all(s, "'__int64_t':'long'", "'__int64_t':'long long'");
+  // size_t / ptrdiff / ssize / pointer integers stay '…':'unsigned long' or '…':'long' on both hosts.
+  replace_all(s, "'size_t':'unsigned long'", ph_sz);
+  replace_all(s, "'ptrdiff_t':'long'", ph_ptrdiff);
+  replace_all(s, "'ssize_t':'long'", ph_ssize);
+  replace_all(s, "'uintptr_t':'unsigned long'", ph_uintptr);
+  replace_all(s, "'intptr_t':'long'", ph_intptr);
   replace_all(s, "long double", ph_ld);
   replace_all(s, "__uint64_t", "unsigned long long");
   replace_all(s, "__int64_t", "long long");
-  replace_all(s, "uint64_t", "unsigned long long");
-  replace_all(s, "int64_t", "long long");
-  replace_all(s, "uint32_t", "unsigned int");
-  replace_all(s, "int32_t", "int");
-  replace_all(s, "uint16_t", "unsigned short");
-  replace_all(s, "int16_t", "short");
-  replace_all(s, "uint8_t", "unsigned char");
-  replace_all(s, "size_t", "unsigned long long");
-  replace_all(s, "intptr_t", "long long");
-  replace_all(s, "uintptr_t", "unsigned long long");
   replace_all(s, "_Bool", "bool");
   replace_all(s, "unsigned long long", ph_ull);
   replace_all(s, "unsigned long int", "unsigned long long int");
@@ -1088,6 +1095,11 @@ static std::string norm_lp64_stdint_desugar(std::string s) {
   s = std::regex_replace(s, bare_long, "long long");
   replace_all(s, ph_ll, "long long");
   replace_all(s, ph_ld, "long double");
+  replace_all(s, ph_sz, "'size_t':'unsigned long'");
+  replace_all(s, ph_ptrdiff, "'ptrdiff_t':'long'");
+  replace_all(s, ph_ssize, "'ssize_t':'long'");
+  replace_all(s, ph_uintptr, "'uintptr_t':'unsigned long'");
+  replace_all(s, ph_intptr, "'intptr_t':'long'");
   return s;
 }
 
@@ -1137,10 +1149,6 @@ static std::string canonicalize_ast_dump_line(const std::string &line) {
   }
 #if defined(__linux__)
   joined = norm_lp64_stdint_desugar(joined);
-  {
-    static const std::regex lit_suffix(R"(\b(\d+)[uUlL]+\b)");
-    joined = std::regex_replace(joined, lit_suffix, "$1");
-  }
 #endif
   return std::to_string(depth) + ":" + joined;
 }
