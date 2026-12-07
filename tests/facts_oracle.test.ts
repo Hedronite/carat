@@ -6,6 +6,7 @@ import { join } from "node:path";
 const ROOT = join(import.meta.dir, "..");
 const GOLDEN = join(import.meta.dir, "golden");
 const CARAT_BIN = process.env.CARAT_BIN ?? "./build/carat";
+const CLANG_BIN = process.env.CARAT_CC ?? "clang";
 const FACTS_SCHEMA = JSON.parse(readFileSync(join(ROOT, "schemas/carat.facts.v1.schema.json"), "utf8"));
 
 type JsonSchema = Record<string, any>;
@@ -292,7 +293,7 @@ test("golden oracle: carat datum items and hash match across include/, examples/
 });
 
 function complexityOf(file: string) {
-  const ast = JSON.parse(sh(["clang", "-std=c23", "-Iinclude", "-Iexamples", "-Itests", "-fsyntax-only", "-Xclang", "-ast-dump=json", file]).out);
+  const ast = JSON.parse(sh([CLANG_BIN, "-std=c23", "-Iinclude", "-Iexamples", "-Itests", "-fsyntax-only", "-Xclang", "-ast-dump=json", file]).out);
   const out: Record<string, { comp: number; line: number }> = {};
   let last = file;
   let line = 0;
@@ -332,7 +333,7 @@ function complexityOf(file: string) {
 }
 
 function bodyLinesOf(file: string) {
-  const ast = JSON.parse(sh(["clang", "-std=c23", "-Iinclude", "-Iexamples", "-Itests", "-fsyntax-only", "-Xclang", "-ast-dump=json", file]).out);
+  const ast = JSON.parse(sh([CLANG_BIN, "-std=c23", "-Iinclude", "-Iexamples", "-Itests", "-fsyntax-only", "-Xclang", "-ast-dump=json", file]).out);
   const lines: Record<string, number> = {};
   let last = file;
   let line = 0;
