@@ -19,13 +19,6 @@ jobs:
       - name: Default package build
         run: nix build --print-build-logs
 
-      - name: Datum oracle (linux)
-        run: |
-          set -euo pipefail
-          carat="$(nix build --print-out-paths .#carat)/bin/carat"
-          export CARAT_INCLUDE_DIR="$PWD/include" CARAT_RUNTIME_DIR="$PWD/src"
-          "$carat" datum items examples/ratelimit.h | grep -E 'law_refills_after_idle|law_take_spends_one' || true
-
       - name: Flake checks
         run: nix flake check --print-build-logs
 

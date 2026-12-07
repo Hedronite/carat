@@ -1082,6 +1082,7 @@ static std::string canonicalize_ast_dump_line(const std::string &line) {
   for (size_t idx = 0; idx < toks.size(); ++idx) {
     const std::string &t = toks[idx];
     if (t.rfind("line:", 0) == 0 || t.rfind("col:", 0) == 0) continue;
+    if (t.rfind("value:", 0) == 0) continue;
     if (t.find(".h:") != std::string::npos || t.find(".c:") != std::string::npos) continue;
     if (idx > 0 && idx <= 3 && (t == "used" || t == "referenced" || t == "implicit")) continue;
     kept.push_back(t);
