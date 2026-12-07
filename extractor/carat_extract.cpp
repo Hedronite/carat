@@ -1065,6 +1065,7 @@ static std::string norm_lp64_stdint_desugar(std::string s) {
   replace_all(s, "long double", ph_ld);
   replace_all(s, "__uint64_t", "unsigned long long");
   replace_all(s, "__int64_t", "long long");
+  replace_all(s, "_Bool", "bool");
   replace_all(s, "unsigned long long", ph_ull);
   replace_all(s, "unsigned long int", "unsigned long long int");
   replace_all(s, "unsigned long", "unsigned long long");
