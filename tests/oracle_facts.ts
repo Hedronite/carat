@@ -7,7 +7,7 @@ export function sh(cmd: string[], extraEnv: Record<string, string> = {}) {
   const r = Bun.spawnSync({
     cmd,
     cwd: ROOT,
-    env: { ...process.env, NIX_HARDENING_ENABLE: "", ...extraEnv },
+    env: { ...process.env, NIX_HARDENING_ENABLE: "", NIX_CFLAGS_COMPILE: "", NIX_LDFLAGS: "", ...extraEnv },
   });
   return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
 }
