@@ -1065,6 +1065,16 @@ static std::string norm_lp64_stdint_desugar(std::string s) {
   replace_all(s, "long double", ph_ld);
   replace_all(s, "__uint64_t", "unsigned long long");
   replace_all(s, "__int64_t", "long long");
+  replace_all(s, "uint64_t", "unsigned long long");
+  replace_all(s, "int64_t", "long long");
+  replace_all(s, "uint32_t", "unsigned int");
+  replace_all(s, "int32_t", "int");
+  replace_all(s, "uint16_t", "unsigned short");
+  replace_all(s, "int16_t", "short");
+  replace_all(s, "uint8_t", "unsigned char");
+  replace_all(s, "size_t", "unsigned long long");
+  replace_all(s, "intptr_t", "long long");
+  replace_all(s, "uintptr_t", "unsigned long long");
   replace_all(s, "_Bool", "bool");
   replace_all(s, "unsigned long long", ph_ull);
   replace_all(s, "unsigned long int", "unsigned long long int");
@@ -1127,6 +1137,10 @@ static std::string canonicalize_ast_dump_line(const std::string &line) {
   }
 #if defined(__linux__)
   joined = norm_lp64_stdint_desugar(joined);
+  {
+    static const std::regex lit_suffix(R"(\b(\d+)[uUlL]+\b)");
+    joined = std::regex_replace(joined, lit_suffix, "$1");
+  }
 #endif
   return std::to_string(depth) + ":" + joined;
 }
@@ -1146,7 +1160,7 @@ public:
   CaratASTVisitor(ASTContext &ctx) : Ctx(ctx), SM(ctx.getSourceManager()) {}
   bool shouldVisitImplicitCode() const { return true; }
 
-  std::string loc_file(SourceLocation L) {
+  std::string loc_file(SourceLocation L) const {
     if (L.isInvalid()) return "";
     PresumedLoc PL = SM.getPresumedLoc(SM.getExpansionLoc(L));
     return PL.isValid() ? norm_path(PL.getFilename()) : "";
@@ -1345,18 +1359,31 @@ public:
     return RecursiveASTVisitor<CaratASTVisitor>::TraverseVarDecl(VD);
   }
 
+  bool complexity_counts_in_user_code(const Stmt *S) const {
+    if (!S) return false;
+    SourceLocation L = S->getBeginLoc();
+    if (L.isInvalid()) return false;
+    if (SM.isInSystemHeader(L)) return false;
+    SourceLocation spell = SM.getSpellingLoc(L);
+    if (spell.isValid() && SM.isInSystemHeader(spell)) return false;
+    return is_project_file(loc_file(L));
+  }
+
   bool TraverseStmt(Stmt *S) {
     if (!S) return true;
     if (cur_body) {
       cur_body->node_kinds.push_back({S->getStmtClassName(), loc_line(S->getBeginLoc())});
     }
-    if (const auto *IS = dyn_cast<IfStmt>(S)) {
-      if (!is_goto_guard(IS)) ++cur_comp;
-    } else if (isa<ForStmt>(S) || isa<WhileStmt>(S) || isa<DoStmt>(S) ||
-               isa<CaseStmt>(S) || isa<ConditionalOperator>(S)) {
-      ++cur_comp;
-    } else if (const auto *BO = dyn_cast<BinaryOperator>(S)) {
-      if (BO->getOpcode() == BO_LAnd || BO->getOpcode() == BO_LOr) ++cur_comp;
+    const bool count_comp = complexity_counts_in_user_code(S);
+    if (count_comp) {
+      if (const auto *IS = dyn_cast<IfStmt>(S)) {
+        if (!is_goto_guard(IS)) ++cur_comp;
+      } else if (isa<ForStmt>(S) || isa<WhileStmt>(S) || isa<DoStmt>(S) ||
+                 isa<CaseStmt>(S) || isa<ConditionalOperator>(S)) {
+        ++cur_comp;
+      } else if (const auto *BO = dyn_cast<BinaryOperator>(S)) {
+        if (BO->getOpcode() == BO_LAnd || BO->getOpcode() == BO_LOr) ++cur_comp;
+      }
     }
 
     bool is_loop = isa<ForStmt>(S) || isa<WhileStmt>(S) || isa<DoStmt>(S);
