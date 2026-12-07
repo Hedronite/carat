@@ -1,9 +1,9 @@
 {
   "include/carat.h": {
-    "hash": "998976bad1c08073",
+    "hash": "f5b9724c00721573",
     "items": [
       {
-        "hash": "0d59414420b1fd62",
+        "hash": "abe653b01260f590",
         "file": "include/carat.h",
         "key": "FunctionDecl:carat_add_ns"
       },
@@ -13,7 +13,7 @@
         "key": "FunctionDecl:carat_add_secs"
       },
       {
-        "hash": "25b6f2783cc106cc",
+        "hash": "350e7e537d86bc01",
         "file": "include/carat.h",
         "key": "FunctionDecl:carat_instant_valid"
       },
@@ -33,7 +33,7 @@
         "key": "FunctionDecl:carat_sat_mul_u32"
       },
       {
-        "hash": "897bfac0aa71dc55",
+        "hash": "42022efa57739120",
         "file": "include/carat.h",
         "key": "FunctionDecl:carat_since"
       },
@@ -185,7 +185,7 @@
     ]
   },
   "examples/arena.h": {
-    "hash": "b6aa7cf07e948c5d",
+    "hash": "6fb5de08d93842cf",
     "items": [
       {
         "hash": "e75116f29f44cc65",
@@ -233,7 +233,7 @@
         "key": "FunctionDecl:law_arena_alloc_advances"
       },
       {
-        "hash": "2e12ff66af459a8a",
+        "hash": "64a233dc0bd6a163",
         "file": "examples/arena.h",
         "key": "FunctionDecl:law_arena_alloc_exact"
       },
@@ -255,7 +255,7 @@
     ]
   },
   "examples/bytebuf.h": {
-    "hash": "4dd0b11cf36234f2",
+    "hash": "d66079667adbbf8d",
     "items": [
       {
         "hash": "ac491ba30156b995",
@@ -293,7 +293,7 @@
         "key": "FunctionDecl:bytebuf_view"
       },
       {
-        "hash": "cb542b48bf6a27f0",
+        "hash": "b1b596d680ebe407",
         "file": "examples/bytebuf.h",
         "key": "FunctionDecl:law_bytebuf_append_concat"
       },
@@ -345,7 +345,7 @@
     ]
   },
   "examples/histo.h": {
-    "hash": "57d0b57e444ab3f7",
+    "hash": "907554e13c79c4a1",
     "items": [
       {
         "hash": "e6301836ce743d0c",
@@ -363,14 +363,14 @@
         "key": "FunctionDecl:histo_digest"
       },
       {
-        "hash": "c36461c32b02f937",
+        "hash": "dadf921f75fa978e",
         "file": "examples/histo.h",
         "key": "FunctionDecl:law_histo_digest_sensitive"
       }
     ]
   },
   "examples/port.h": {
-    "hash": "e4b8f57ca00df77c",
+    "hash": "1af85cd0ace99912",
     "items": [
       {
         "hash": "60b10b94fe4139ae",
@@ -378,7 +378,7 @@
         "key": "EnumDecl:#0"
       },
       {
-        "hash": "c2ee8b5cddb5dfc2",
+        "hash": "9862cffeeb133aca",
         "file": "examples/port.h",
         "key": "FunctionDecl:law_port_roundtrip"
       },
@@ -400,7 +400,7 @@
     ]
   },
   "examples/ratelimit.h": {
-    "hash": "ac0cfe5c7806e40e",
+    "hash": "d3c936da6f18c384",
     "items": [
       {
         "hash": "53a87d401770896a",
@@ -413,7 +413,7 @@
         "key": "FunctionDecl:law_new_is_full"
       },
       {
-        "hash": "171d67447ff6a28d",
+        "hash": "7399a38cc5726087",
         "file": "examples/ratelimit.h",
         "key": "FunctionDecl:law_refills_after_idle"
       },
@@ -428,7 +428,7 @@
         "key": "FunctionDecl:law_take_frame"
       },
       {
-        "hash": "bb4fc049eb05b6ca",
+        "hash": "7d751c2e3f2da418",
         "file": "examples/ratelimit.h",
         "key": "FunctionDecl:law_take_spends_one"
       },
@@ -490,7 +490,7 @@
     ]
   },
   "examples/str8.h": {
-    "hash": "7026b974249865af",
+    "hash": "88a5d735f71ebd19",
     "items": [
       {
         "hash": "63e6bfef9706bab5",
@@ -503,7 +503,7 @@
         "key": "FunctionDecl:law_str8_prefix_is_leading_bytes"
       },
       {
-        "hash": "b38809658f3b9a0e",
+        "hash": "8f51560fe0a4267a",
         "file": "examples/str8.h",
         "key": "FunctionDecl:law_str8_slice_inside"
       },

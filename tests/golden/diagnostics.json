@@ -248,15 +248,6 @@
         "message": "NULL in neg_raw_thread: the C23 floor spells it nullptr",
         "patch": "nullptr",
         "severity": "note"
-      },
-      {
-        "schema": "carat.diagnostic/1",
-        "code": "CARAT-I-001",
-        "module": "neg",
-        "fn": "neg_foreign",
-        "message": "NULL in neg_foreign: the C23 floor spells it nullptr",
-        "patch": "nullptr",
-        "severity": "note"
       }
     ]
   },

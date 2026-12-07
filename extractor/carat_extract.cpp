@@ -1101,10 +1101,25 @@ static std::string norm_lp64_stdint_desugar(std::string s) {
   return s;
 }
 
-static std::string canonicalize_ast_dump_line(const std::string &line) {
+static unsigned dump_line_prefix_len(const std::string &line) {
   size_t i = 0;
   while (i < line.size() && (line[i] == '|' || line[i] == '`' || line[i] == ' ')) ++i;
-  unsigned depth = static_cast<unsigned>(i);
+  return static_cast<unsigned>(i);
+}
+
+static bool is_paren_expr_dump_line(const std::string &line) {
+  size_t i = 0;
+  while (i < line.size() && (line[i] == '|' || line[i] == '`' || line[i] == ' ')) ++i;
+  if (i < line.size() && line[i] == '-') ++i;
+  while (i < line.size() && line[i] == ' ') ++i;
+  return line.size() >= i + 9 && line.compare(i, 9, "ParenExpr") == 0;
+}
+
+static std::string canonicalize_ast_dump_line(const std::string &line, unsigned depth_override,
+                                              bool use_depth_override) {
+  size_t i = 0;
+  while (i < line.size() && (line[i] == '|' || line[i] == '`' || line[i] == ' ')) ++i;
+  unsigned depth = use_depth_override ? depth_override : static_cast<unsigned>(i);
   if (i < line.size() && line[i] == '-') ++i;
   std::string s = line.substr(i);
   // Strip hex pointer addresses and <...> source ranges outside quotes
@@ -1580,8 +1595,18 @@ public:
         std::istringstream iss(dump);
         std::string line;
         std::vector<std::string> canon_lines;
+        std::vector<unsigned> paren_stack;
         while (std::getline(iss, line)) {
-          if (!line.empty()) canon_lines.push_back(canonicalize_ast_dump_line(line));
+          if (line.empty()) continue;
+          unsigned raw = dump_line_prefix_len(line);
+          while (!paren_stack.empty() && raw <= paren_stack.back()) paren_stack.pop_back();
+          if (is_paren_expr_dump_line(line)) {
+            paren_stack.push_back(raw);
+            continue;
+          }
+          unsigned adj = raw;
+          if (!paren_stack.empty()) adj = raw - 2 * static_cast<unsigned>(paren_stack.size());
+          canon_lines.push_back(canonicalize_ast_dump_line(line, adj, true));
         }
         std::string kind = D->getDeclKindName();
         kind += "Decl";
