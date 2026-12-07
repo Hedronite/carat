@@ -73,15 +73,30 @@ const failFast = args.includes("--fail-fast");
 
 // ---------------------------------------------------------------- shell
 function sh(cmdline: string[], opts: { env?: Record<string, string>; timeout?: number } = {}) {
-  const p = Bun.spawnSync(cmdline, { stdout: "pipe", stderr: "pipe", env: { ...process.env, ...opts.env }, timeout: opts.timeout });
+  const p = Bun.spawnSync(cmdline, {
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, ...opts.env },
+    timeout: opts.timeout,
+    killSignal: "SIGKILL",
+  });
   return { code: p.exitCode ?? (p.signalCode ? 128 : 1), out: p.stdout.toString(), err: p.stderr.toString(), killed: !!p.signalCode };
 }
 async function shAsync(cmdline: string[], timeout = 20000) {
-  const p = Bun.spawn(cmdline, { stdout: "pipe", stderr: "pipe", timeout });
-  const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-  const exited = await p.exited;
-  const code = p.signalCode ? 128 : (exited ?? 1);
-  return { code, out, err };
+  const p = Bun.spawn(cmdline, { stdout: "pipe", stderr: "pipe", timeout, killSignal: "SIGKILL" });
+  const killTimer = setTimeout(() => {
+    try {
+      p.kill(9);
+    } catch {}
+  }, timeout);
+  try {
+    const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    const exited = await p.exited;
+    const code = p.signalCode ? 128 : (exited ?? 1);
+    return { code, out, err };
+  } finally {
+    clearTimeout(killTimer);
+  }
 }
 const which = (t: string) => sh(["sh", "-c", `command -v ${t}`]).code === 0;
 const head = (s: string, n = 12) => s.split("\n").filter(Boolean).slice(0, n).join("\n");
