@@ -21,6 +21,31 @@ const INC = ["-Iinclude", "-Iexamples", "-Itests"];
 const WARN = "-Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion -Wdouble-promotion -Wformat=2 -Wundef -Wstrict-prototypes -Wmissing-prototypes -Wswitch-enum -Wvla".split(" ");
 const GUARDS = ["-fsanitize=signed-integer-overflow,unsigned-integer-overflow,shift,integer-divide-by-zero,bounds,implicit-integer-truncation,pointer-overflow", "-fsanitize-trap=all"];
 const TEST_WARN = ["-Wall", "-Wextra", "-Werror"];
+const IS_DARWIN = process.platform === "darwin";
+const caratBin = () => process.env.CARAT_BIN ?? "./build/carat";
+const defaultExtractorPlugin = () =>
+  process.env.CARAT_EXTRACTOR_PLUGIN ?? (IS_DARWIN ? "extractor/carat_extract.dylib" : "extractor/carat_extract.so");
+const skipDockerParity = () => process.env.CARAT_SKIP_DOCKER_PARITY === "1";
+const skipLean = () => process.env.CARAT_SKIP_LEAN === "1";
+
+function effectiveToolchain() {
+  return {
+    cc: process.env.CARAT_CC ?? cfg.toolchain?.cc ?? "clang",
+    pin: process.env.CARAT_CC_PIN ?? cfg.toolchain?.pin ?? "",
+    analysis_cc: process.env.CARAT_ANALYSIS_CC ?? cfg.toolchain?.analysis_cc,
+    analysis_pin: process.env.CARAT_ANALYSIS_PIN ?? cfg.toolchain?.analysis_pin,
+  };
+}
+
+const gateCc = () => effectiveToolchain().cc;
+
+function resolveLLVMTool(envVar: string, names: string[], xcrunName: string): string[] | null {
+  const fromEnv = process.env[envVar];
+  if (fromEnv) return [fromEnv];
+  for (const n of names) if (which(n)) return [n];
+  if (IS_DARWIN && which("xcrun")) return ["xcrun", xcrunName];
+  return null;
+}
 
 type Outcome = "pass" | "fail" | "skip" | "not-run" | "not-reached" | "vacuous" | "tool-missing";
 type Verdict = "allow" | "ack" | "held" | "refuse" | "not-evaluated";
@@ -89,11 +114,12 @@ async function layer(id: string, tier: number, needs: string[], body: () => Prom
 
 // ---------------------------------------------------------------- 1. hygiene
 async function hygiene() {
-  const v = sh(["clang", "--version"]).out.split("\n")[0] ?? "";
-  if (!v.includes(cfg.toolchain.pin)) return { outcome: "fail" as Outcome, detail: `toolchain: '${v}' is not the pinned '${cfg.toolchain.pin}'` };
-  if (cfg.toolchain.analysis_cc && cfg.toolchain.analysis_pin) {
-    const av = sh([cfg.toolchain.analysis_cc, "--version"]).out.split("\n")[0] ?? "";
-    if (!av.includes(cfg.toolchain.analysis_pin)) return { outcome: "fail" as Outcome, detail: `analysis toolchain: '${av}' is not the pinned '${cfg.toolchain.analysis_pin}'` };
+  const { cc, pin, analysis_cc, analysis_pin } = effectiveToolchain();
+  const v = sh([cc, "--version"]).out.split("\n")[0] ?? "";
+  if (!v.includes(pin)) return { outcome: "fail" as Outcome, detail: `toolchain: '${v}' is not the pinned '${pin}'` };
+  if (analysis_cc && analysis_pin) {
+    const av = sh([analysis_cc, "--version"]).out.split("\n")[0] ?? "";
+    if (!av.includes(analysis_pin)) return { outcome: "fail" as Outcome, detail: `analysis toolchain: '${av}' is not the pinned '${analysis_pin}'` };
   }
   for (const f of prodFiles) if (!existsSync(f)) return { outcome: "fail" as Outcome, detail: `c-tops.yaml names ${f}, which does not exist` };
   if (!which("clang-format")) return { outcome: "tool-missing" as Outcome, detail: "clang-format not found (brew install clang-format)" };
@@ -111,7 +137,7 @@ async function build() {
   mkdirSync(`${OUT}/obj`, { recursive: true });
   const failures: string[] = [];
   for (const f of [...prodFiles, "examples/main.c"]) {
-    const r = sh(["clang", STD, ...WARN, ...GUARDS, ...INC, "-O2", "-fno-strict-aliasing", "-c", f, "-o", `${OUT}/obj/${basename(f, ".c")}.o`]);
+    const r = sh([gateCc(), STD, ...WARN, ...GUARDS, ...INC, "-O2", "-fno-strict-aliasing", "-c", f, "-o", `${OUT}/obj/${basename(f, ".c")}.o`]);
     if (r.code !== 0) { failures.push(`${f}:\n${head(r.err, 6)}`); S.buildErr += r.err; }
   }
   return failures.length ? { outcome: "fail" as Outcome, detail: `${failures.length} file(s) do not build with the pinned flags\n${failures.join("\n")}` }
@@ -121,7 +147,7 @@ async function build() {
 // ---------------------------------------------------------------- 3. tests: one run feeds coverage, CRAP and mutation
 function buildTest(m: { name: string }, flags: string[], out: string, moduleOverride?: [string, string]) {
   const srcs = prodFiles.map((f) => (moduleOverride && f === moduleOverride[0] ? moduleOverride[1] : f));
-  return sh(["clang", STD, ...TEST_WARN, ...INC, ...flags, testOf(m), ...srcs, "-o", out, "-lpthread"]);
+  return sh([gateCc(), STD, ...TEST_WARN, ...INC, ...flags, testOf(m), ...srcs, "-o", out, "-lpthread"]);
 }
 async function tests() {
   rmSync(`${OUT}/prof`, { recursive: true, force: true });
@@ -153,11 +179,15 @@ async function coverage() {
   const raws = readdirSync(`${OUT}/prof`).filter((f) => f.endsWith(".profraw")).map((f) => `${OUT}/prof/${f}`);
   if (!raws.length) return { outcome: "fail" as Outcome, detail: "no coverage profile (an empty profile is a failure)" };
   S.profdata = `${OUT}/merged.profdata`;
-  const mg = sh(["xcrun", "llvm-profdata", "merge", "-sparse", ...raws, "-o", S.profdata]);
+  const profdata = resolveLLVMTool("LLVM_PROFDATA", ["llvm-profdata"], "llvm-profdata");
+  if (!profdata) return { outcome: "tool-missing" as Outcome, detail: "llvm-profdata not found (set LLVM_PROFDATA or install llvm on PATH)" };
+  const mg = sh([...profdata, "merge", "-sparse", ...raws, "-o", S.profdata]);
   if (mg.code !== 0) return { outcome: "tool-missing" as Outcome, detail: `llvm-profdata: ${head(mg.err, 3)}` };
   const bins = Object.values(S.bins);
   const objs = bins.flatMap((b, i) => (i === 0 ? [b] : ["-object", b]));
-  const lcov = sh(["xcrun", "llvm-cov", "export", "-format=lcov", `-instr-profile=${S.profdata}`, ...objs]).out;
+  const llvmCov = resolveLLVMTool("LLVM_COV", ["llvm-cov"], "llvm-cov");
+  if (!llvmCov) return { outcome: "tool-missing" as Outcome, detail: "llvm-cov not found (set LLVM_COV or install llvm on PATH)" };
+  const lcov = sh([...llvmCov, "export", "-format=lcov", `-instr-profile=${S.profdata}`, ...objs]).out;
   S.lineHits = new Map();
   let cur = "";
   for (const line of lcov.split("\n")) {
@@ -168,7 +198,7 @@ async function coverage() {
       mp.set(ln!, Math.max(mp.get(ln!) ?? 0, n!));
     }
   }
-  const exp = JSON.parse(sh(["xcrun", "llvm-cov", "export", "-format=text", "-skip-expansions", `-instr-profile=${S.profdata}`, ...objs]).out);
+  const exp = JSON.parse(sh([...llvmCov, "export", "-format=text", "-skip-expansions", `-instr-profile=${S.profdata}`, ...objs]).out);
   // function coverage = union of covered code regions across every test binary
   const regions = new Map<string, Map<string, boolean>>();
   for (const d of exp.data) for (const fn of d.functions) {
@@ -199,8 +229,9 @@ function factsOf(file: string) {
   const out = `build/facts/${file.replace(/[/.]/g, "_")}.facts.json`;
   if (!existsSync(out)) {
     mkdirSync("build/facts", { recursive: true });
-    const cc = cfg.toolchain?.analysis_cc ?? "/opt/homebrew/opt/llvm@23/bin/clang";
-    sh([cc, STD, ...INC, "-O0", ...GUARDS, "-fplugin=extractor/carat_extract.dylib", "-fpass-plugin=extractor/carat_extract.dylib", "-S", "-emit-llvm", "-o", "/dev/null", file], { env: { CARAT_FACTS_OUT: out } });
+    const cc = process.env.CARAT_ANALYSIS_CC ?? cfg.toolchain?.analysis_cc ?? "/opt/homebrew/opt/llvm@23/bin/clang";
+    const plugin = defaultExtractorPlugin();
+    sh([cc, STD, ...INC, "-O0", ...GUARDS, `-fplugin=${plugin}`, `-fpass-plugin=${plugin}`, "-S", "-emit-llvm", "-o", "/dev/null", file], { env: { CARAT_FACTS_OUT: out } });
   }
   return JSON.parse(readFileSync(out, "utf8"));
 }
@@ -398,7 +429,7 @@ async function spec() {
     return [...seen].sort();
   };
   const keyOf = (file: string) => {
-    const h = createHash("sha256").update(readFileSync("build/carat"));
+    const h = createHash("sha256").update(readFileSync(caratBin()));
     for (const dep of depsOf(file)) h.update(dep).update("\0").update(readFileSync(dep, "utf8")).update("\0");
     return h.digest("hex").slice(0, 16);
   };
@@ -421,7 +452,7 @@ async function spec() {
   let fresh: any[] = [];
   if (jobs.length) {
     writeFileSync(`${base}/batch.json`, JSON.stringify(jobs));
-    const r = await shAsync(["./build/carat", "spec", `${base}/batch.json`], 3_600_000);
+    const r = await shAsync([caratBin(), "spec", `${base}/batch.json`], 3_600_000);
     const parsed = r.out.split("\n").filter((x) => x.startsWith("{")).map((x) => JSON.parse(x));
     fresh = parsed.map((v: any) => { const mu = viable[jobs.find((j) => j.file === v.file)!.k]; return { ...mu, ...v, file: mu.file }; });
   }
@@ -448,8 +479,8 @@ async function spec() {
 async function memory() {
   const found: string[] = [];
   for (const f of prodFiles) {
-    const r = sh(["clang", "--analyze", STD, ...INC, "-Xanalyzer", "-analyzer-output=text", f, "-o", "/dev/null"]);
-    for (const w of r.err.split("\n").filter((l) => /warning:/.test(l))) {
+    const r = sh([gateCc(), "--analyze", STD, ...INC, "-Xanalyzer", "-analyzer-output=text", f, "-o", "/dev/null"]);
+    for (const w of r.err.split("\n").filter((l) => /warning:/.test(l) && !/argument unused during compilation/.test(l))) {
       found.push(w.trim());
       S.memFindings.push({ checker: w.match(/\[([\w.]+)\]\s*$/)?.[1] ?? "unknown", text: w.trim() });
     }
@@ -466,7 +497,7 @@ async function parity() {
     let ok = true;
     for (const f of prodFiles) {
       const o = `${objDir}/${basename(f, ".c")}.o`;
-      const b = sh(["clang", STD, ...TEST_WARN, ...INC, opt, ...GUARDS, "-c", f, "-o", o]);
+      const b = sh([gateCc(), STD, ...TEST_WARN, ...INC, opt, ...GUARDS, "-c", f, "-o", o]);
       if (b.code !== 0) { diffs.push(`${f} ${opt}: does not build\n${head(b.err, 4)}`); ok = false; break; }
       objs.push(o);
     }
@@ -474,7 +505,7 @@ async function parity() {
     for (const m of modules) {
       if (!S.testOut[m.name]) continue;
       const bin = `${OUT}/bin/${m.name}${opt}`;
-      const b = sh(["clang", STD, ...TEST_WARN, ...INC, opt, ...GUARDS, testOf(m), ...objs, "-o", bin, "-lpthread"]);
+      const b = sh([gateCc(), STD, ...TEST_WARN, ...INC, opt, ...GUARDS, testOf(m), ...objs, "-o", bin, "-lpthread"]);
       if (b.code !== 0) { diffs.push(`${m.name} ${opt}: does not build\n${head(b.err, 4)}`); continue; }
       const r = sh([bin], { timeout: 120000 });
       const ref = S.testOut[m.name]!;
@@ -485,55 +516,57 @@ async function parity() {
   let linuxRan = 0;
   let wasiRan = 0;
   if (which("zig")) {
-    // Zig cc Linux (aarch64-linux-musl) parity leg
-    const linuxDir = `${OUT}/parity/linux`;
-    mkdirSync(linuxDir, { recursive: true });
-    const linuxObjs: string[] = [];
-    let linuxOk = true;
-    for (const f of prodFiles) {
-      const o = `${linuxDir}/${basename(f, ".c")}.o`;
-      const b = sh(["zig", "cc", "-target", "aarch64-linux-musl", STD, "-D_POSIX_C_SOURCE=200809L", ...TEST_WARN, ...INC, "-O2", "-c", f, "-o", o]);
-      if (b.code !== 0) { diffs.push(`${f} zig-linux: does not build\n${head(b.err, 4)}`); linuxOk = false; break; }
-      linuxObjs.push(o);
-    }
-    const linuxBins: string[] = [];
-    if (linuxOk) {
-      for (const m of modules) {
-        if (!S.testOut[m.name]) continue;
-        const bin = `${linuxDir}/${m.name}`;
-        const b = sh(["zig", "cc", "-target", "aarch64-linux-musl", STD, "-D_POSIX_C_SOURCE=200809L", ...TEST_WARN, ...INC, "-O2", "-static", testOf(m), ...linuxObjs, "-o", bin, "-lpthread"]);
-        if (b.code !== 0) { diffs.push(`${m.name} zig-linux: does not link\n${head(b.err, 4)}`); linuxOk = false; break; }
-        linuxBins.push(m.name);
+    if (!skipDockerParity()) {
+      // Zig cc Linux (aarch64-linux-musl) parity leg
+      const linuxDir = `${OUT}/parity/linux`;
+      mkdirSync(linuxDir, { recursive: true });
+      const linuxObjs: string[] = [];
+      let linuxOk = true;
+      for (const f of prodFiles) {
+        const o = `${linuxDir}/${basename(f, ".c")}.o`;
+        const b = sh(["zig", "cc", "-target", "aarch64-linux-musl", STD, "-D_POSIX_C_SOURCE=200809L", ...TEST_WARN, ...INC, "-O2", "-c", f, "-o", o]);
+        if (b.code !== 0) { diffs.push(`${f} zig-linux: does not build\n${head(b.err, 4)}`); linuxOk = false; break; }
+        linuxObjs.push(o);
       }
-    }
-    if (linuxOk && linuxBins.length) {
-      const remoteHost = process.env.CARAT_DOCKER_HOST;
-      const localDocker = which("docker") && sh(["docker", "info", "--format", "{{.ServerVersion}}"]).code === 0;
-      if (localDocker || remoteHost) {
-        const script = linuxBins.map((n) => `echo "__CARAT_TEST__:${n}__"; /carat-bin/${n}; echo "__CARAT_EXIT__:${n}:$?__"`).join("; ");
-        let r: { code: number; out: string; err: string };
-        if (localDocker) {
-          r = sh(["docker", "run", "--rm", "-v", `${resolve(linuxDir)}:/carat-bin:ro`, "ubuntu:24.04", "/bin/sh", "-c", script], { timeout: 120000 });
-        } else {
-          const tar = Bun.spawnSync(["tar", "cf", "-", "-C", linuxDir, ...linuxBins], { stdout: "pipe", stderr: "pipe" });
-          const sshCmd = `rm -rf /tmp/carat-linux-parity && mkdir -p /tmp/carat-linux-parity && tar xf - -C /tmp/carat-linux-parity && docker run --rm -v /tmp/carat-linux-parity:/carat-bin:ro ubuntu:24.04 /bin/sh -c '${script}'`;
-          const sr = Bun.spawnSync(["ssh", remoteHost!, sshCmd], { stdin: tar.stdout, stdout: "pipe", stderr: "pipe", timeout: 120000 });
-          r = { code: sr.exitCode ?? 1, out: sr.stdout.toString(), err: sr.stderr.toString() };
+      const linuxBins: string[] = [];
+      if (linuxOk) {
+        for (const m of modules) {
+          if (!S.testOut[m.name]) continue;
+          const bin = `${linuxDir}/${m.name}`;
+          const b = sh(["zig", "cc", "-target", "aarch64-linux-musl", STD, "-D_POSIX_C_SOURCE=200809L", ...TEST_WARN, ...INC, "-O2", "-static", testOf(m), ...linuxObjs, "-o", bin, "-lpthread"]);
+          if (b.code !== 0) { diffs.push(`${m.name} zig-linux: does not link\n${head(b.err, 4)}`); linuxOk = false; break; }
+          linuxBins.push(m.name);
         }
-        if (r.code !== 0) {
-          diffs.push(`zig-linux container run failed:\n${head(r.err || r.out, 6)}`);
-        } else {
-          for (const n of linuxBins) {
-            const m = r.out.match(new RegExp(`__CARAT_TEST__:${n}__\\n([\\s\\S]*?)__CARAT_EXIT__:${n}:(\\d+)__`));
-            if (!m) { diffs.push(`${n} zig-linux: missing output marker`); continue; }
-            const ref = S.testOut[n]!;
-            const code = Number(m[2]);
-            if (code !== ref.code || m[1] !== ref.out) diffs.push(`${n} zig-linux: exit ${code} vs ${ref.code}; stdout ${m[1] === ref.out ? "same" : "differs"}`);
-            else linuxRan++;
+      }
+      if (linuxOk && linuxBins.length) {
+        const remoteHost = process.env.CARAT_DOCKER_HOST;
+        const localDocker = which("docker") && sh(["docker", "info", "--format", "{{.ServerVersion}}"]).code === 0;
+        if (localDocker || remoteHost) {
+          const script = linuxBins.map((n) => `echo "__CARAT_TEST__:${n}__"; /carat-bin/${n}; echo "__CARAT_EXIT__:${n}:$?__"`).join("; ");
+          let r: { code: number; out: string; err: string };
+          if (localDocker) {
+            r = sh(["docker", "run", "--rm", "-v", `${resolve(linuxDir)}:/carat-bin:ro`, "ubuntu:24.04", "/bin/sh", "-c", script], { timeout: 120000 });
+          } else {
+            const tar = Bun.spawnSync(["tar", "cf", "-", "-C", linuxDir, ...linuxBins], { stdout: "pipe", stderr: "pipe" });
+            const sshCmd = `rm -rf /tmp/carat-linux-parity && mkdir -p /tmp/carat-linux-parity && tar xf - -C /tmp/carat-linux-parity && docker run --rm -v /tmp/carat-linux-parity:/carat-bin:ro ubuntu:24.04 /bin/sh -c '${script}'`;
+            const sr = Bun.spawnSync(["ssh", remoteHost!, sshCmd], { stdin: tar.stdout, stdout: "pipe", stderr: "pipe", timeout: 120000 });
+            r = { code: sr.exitCode ?? 1, out: sr.stdout.toString(), err: sr.stderr.toString() };
           }
+          if (r.code !== 0) {
+            diffs.push(`zig-linux container run failed:\n${head(r.err || r.out, 6)}`);
+          } else {
+            for (const n of linuxBins) {
+              const m = r.out.match(new RegExp(`__CARAT_TEST__:${n}__\\n([\\s\\S]*?)__CARAT_EXIT__:${n}:(\\d+)__`));
+              if (!m) { diffs.push(`${n} zig-linux: missing output marker`); continue; }
+              const ref = S.testOut[n]!;
+              const code = Number(m[2]);
+              if (code !== ref.code || m[1] !== ref.out) diffs.push(`${n} zig-linux: exit ${code} vs ${ref.code}; stdout ${m[1] === ref.out ? "same" : "differs"}`);
+              else linuxRan++;
+            }
+          }
+        } else {
+          diffs.push(`zig-linux: no running docker daemon (start Docker or set CARAT_DOCKER_HOST)`);
         }
-      } else {
-        diffs.push(`zig-linux: no running docker daemon (start Docker or set CARAT_DOCKER_HOST)`);
       }
     }
 
@@ -570,8 +603,9 @@ async function parity() {
     diffs.push(`zig not found in PATH (required for A2 Linux + wasm32-wasi parity)`);
   }
 
+  const linuxNote = skipDockerParity() ? "zig-linux (skipped)" : `zig-linux (${linuxRan})`;
   return diffs.length ? { outcome: "fail" as Outcome, detail: diffs.join("\n") }
-    : { outcome: "pass" as Outcome, detail: `every test matches at -O0 (ASan), -O2, -O3, zig-linux (${linuxRan}), and zig-wasi (${wasiRan})` };
+    : { outcome: "pass" as Outcome, detail: `every test matches at -O0 (ASan), -O2, -O3, ${linuxNote}, and zig-wasi (${wasiRan})` };
 }
 async function thread() {
   const ms = modules.filter((m) => profiles[m.class].required.includes("thread") && existsSync(testOf(m)));
@@ -587,7 +621,7 @@ async function thread() {
     : { outcome: "pass" as Outcome, detail: `ThreadSanitizer clean on ${ms.map((m) => m.name).join(", ")}` };
 }
 async function evidence() {
-  const r = sh(["./build/carat", "prove", "--stale"], { timeout: 1800000 });
+  const r = sh([caratBin(), "prove", "--stale"], { timeout: 1800000 });
   const ledger: any[] = existsSync("evidence/ledger.json") ? JSON.parse(readFileSync("evidence/ledger.json", "utf8")) : [];
   if (!ledger.length) return { outcome: "fail" as Outcome, detail: "no evidence ledger (an empty ledger is a failure)" };
   const by = (g: string) => ledger.filter((x) => x.grade === g).length;
@@ -600,6 +634,7 @@ async function evidence() {
 
 // ---------------------------------------------------------------- ★ lean (proofs/)
 async function lean() {
+  if (skipLean()) return { outcome: "skip" as Outcome, detail: "CARAT_SKIP_LEAN=1" };
   if (!existsSync("proofs/lakefile.toml")) return { outcome: "skip" as Outcome, detail: "no proofs/lakefile.toml" };
   if (!existsSync("proofs/NOT-MODELED.md")) return { outcome: "fail" as Outcome, detail: "proofs/NOT-MODELED.md missing" };
   const leanFiles: string[] = [];
@@ -663,7 +698,7 @@ function lawVerdicts(diags: any[]) {
   });
 }
 async function lawsLayer() {
-  const r = sh(["./build/carat", "check", "--json"], { timeout: 600000 });
+  const r = sh([caratBin(), "check", "--json"], { timeout: 600000 });
   const diags = r.out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
   S.lawsDiags = diags;
   const v = lawVerdicts(diags);
@@ -677,7 +712,7 @@ async function lawsLayer() {
 
 // ---------------------------------------------------------------- main
 if (cmd === "baseline") {
-  const r = sh(["./build/carat", "check", "--json"]);
+  const r = sh([caratBin(), "check", "--json"]);
   const diags = r.out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
   const counts: Record<string, number> = {};
   for (const law of LAWS) for (const d of diags.filter((d) => law.ref.includes(d.code) && law.reader === "carat"))

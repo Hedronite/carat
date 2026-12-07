@@ -1,7 +1,16 @@
 # Carat build. The flags ARE part of the dialect: a Carat file built without
 # them is plain C with weaker guarantees (CASE.md §5, con C3).
 
-CC      := clang
+UNAME_S := $(shell uname -s)
+ifeq ($(UNAME_S),Darwin)
+  CARAT_EXTRACTOR_PLUGIN ?= extractor/carat_extract.dylib
+else
+  CARAT_EXTRACTOR_PLUGIN ?= extractor/carat_extract.so
+endif
+
+CC      ?= clang
+ANALYSIS_CC ?= /opt/homebrew/opt/llvm@23/bin/clang
+CARAT_BIN ?= ./build/carat
 STD     := -std=c23
 WARN    := -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion -Wdouble-promotion \
            -Wformat=2 -Wundef -Wstrict-prototypes -Wmissing-prototypes -Wswitch-enum -Wvla \
@@ -56,10 +65,10 @@ gate:
 	bun tools/ctops.ts gate
 
 check:
-	./build/carat check
+	$(CARAT_BIN) check
 
 prove:
-	./build/carat prove --stale
+	$(CARAT_BIN) prove --stale
 
 clean:
 	rm -rf build

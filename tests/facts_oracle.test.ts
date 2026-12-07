@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const GOLDEN = join(import.meta.dir, "golden");
+const CARAT_BIN = process.env.CARAT_BIN ?? "./build/carat";
 const FACTS_SCHEMA = JSON.parse(readFileSync(join(ROOT, "schemas/carat.facts.v1.schema.json"), "utf8"));
 
 type JsonSchema = Record<string, any>;
@@ -248,7 +249,7 @@ const DIAG_SUITES: Record<string, string[]> = {
 test("golden oracle: carat check --json matches across examples/ and neg/", () => {
   const golden = JSON.parse(readFileSync(join(GOLDEN, "diagnostics.json"), "utf8"));
   for (const [suite, args] of Object.entries(DIAG_SUITES)) {
-    const r = sh(["./build/carat", "check", "--json", ...args]);
+    const r = sh([CARAT_BIN, "check", "--json", ...args]);
     const diags = r.out
       .trim()
       .split("\n")
@@ -261,7 +262,7 @@ test("golden oracle: carat check --json matches across examples/ and neg/", () =
 test("golden oracle: carat bounds matches across all module functions", () => {
   const golden: Record<string, string> = JSON.parse(readFileSync(join(GOLDEN, "bounds.json"), "utf8"));
   for (const [fn, expected] of Object.entries(golden)) {
-    const r = sh(["./build/carat", "bounds", fn]);
+    const r = sh([CARAT_BIN, "bounds", fn]);
     expect(r.code).toBe(0);
     expect(r.out).toBe(expected);
   }
@@ -272,11 +273,11 @@ test("golden oracle: carat datum items and hash match across include/, examples/
     readFileSync(join(GOLDEN, "datum.json"), "utf8"),
   );
   for (const [header, expected] of Object.entries(golden)) {
-    const rh = sh(["./build/carat", "datum", "hash", header]);
+    const rh = sh([CARAT_BIN, "datum", "hash", header]);
     expect(rh.code).toBe(0);
     expect(rh.out.trim().split(/\s+/)[0]).toBe(expected.hash);
 
-    const ri = sh(["./build/carat", "datum", "items", header]);
+    const ri = sh([CARAT_BIN, "datum", "items", header]);
     expect(ri.code).toBe(0);
     const items = ri.out
       .trim()
