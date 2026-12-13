@@ -1,0 +1,11 @@
+[package]
+name = "carat-ffi"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Zero-dependency helpers for verifying and linking Carat datum bundles"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]

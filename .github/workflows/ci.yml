@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           bun_pat='[-/]bun(-|$)'
-          for name in build-datum-ratelimit build-datum-spsc-ring; do
+          for name in build-datum-ratelimit build-datum-spsc-ring carat-ffi-test; do
             check=".#checks.x86_64-linux.$name"
             if nix path-info -r "$check" | grep -qiE "$bun_pat"; then
               echo "::error::bun found in $name output closure"
