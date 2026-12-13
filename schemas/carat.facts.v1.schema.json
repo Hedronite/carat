@@ -14,6 +14,7 @@
     "declarations",
     "bodies",
     "records",
+    "enums",
     "globals",
     "datum",
     "macros",
@@ -287,15 +288,49 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": ["id", "name", "type", "is_private", "line"],
+              "required": ["id", "name", "type", "is_private", "line", "offset_bytes", "element_type"],
               "additionalProperties": false,
               "properties": {
                 "id": { "type": "string" },
                 "name": { "type": "string" },
                 "type": { "$ref": "#/$defs/type_ref" },
                 "array_len": { "type": ["string", "null"] },
+                "offset_bytes": { "type": "integer", "minimum": 0 },
+                "element_type": {
+                  "anyOf": [{ "$ref": "#/$defs/type_ref" }, { "type": "null" }]
+                },
                 "is_private": { "type": "boolean" },
                 "line": { "type": "integer", "minimum": 0 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "enums": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "typedef_names", "decl_file", "decl_line", "size_bytes", "is_signed", "underlying_type", "variants"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": ["string", "null"] },
+          "typedef_names": { "type": "array", "items": { "type": "string" } },
+          "decl_file": { "type": "string" },
+          "decl_line": { "type": "integer", "minimum": 0 },
+          "size_bytes": { "type": "integer", "minimum": 0 },
+          "is_signed": { "type": "boolean" },
+          "underlying_type": { "$ref": "#/$defs/type_ref" },
+          "variants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "value"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "value": { "type": "integer" }
               }
             }
           }
@@ -478,7 +513,7 @@
   "$defs": {
     "type_ref": {
       "type": "object",
-      "required": ["written", "canonical"],
+      "required": ["written", "canonical", "pointee_const", "enum_id"],
       "additionalProperties": false,
       "properties": {
         "written": { "type": "string" },
@@ -486,7 +521,9 @@
         "is_pointer": { "type": "boolean" },
         "is_const": { "type": "boolean" },
         "is_volatile": { "type": "boolean" },
-        "record_id": { "type": ["string", "null"] }
+        "record_id": { "type": ["string", "null"] },
+        "enum_id": { "type": ["string", "null"] },
+        "pointee_const": { "type": "boolean" }
       }
     }
   }

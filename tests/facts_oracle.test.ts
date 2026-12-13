@@ -40,6 +40,18 @@ function validateNode(v: unknown, schema: JsonSchema, root: JsonSchema, path: st
     return;
   }
 
+  if (Array.isArray(schema.anyOf)) {
+    const branchErrors: string[] = [];
+    for (const sub of schema.anyOf as JsonSchema[]) {
+      const errs: string[] = [];
+      validateNode(v, sub, root, path, errs);
+      if (errs.length === 0) return;
+      branchErrors.push(errs.join("; "));
+    }
+    errors.push(`${path}: matched no anyOf branch (${branchErrors.join(" | ")})`);
+    return;
+  }
+
   if (schema.type !== undefined && !matchesType(v, schema.type)) {
     errors.push(`${path}: expected type ${JSON.stringify(schema.type)}, got ${typeOfVal(v)}`);
     return;
@@ -102,7 +114,16 @@ export function validateFactsV1(doc: unknown): { valid: boolean; errors: string[
 }
 
 function makeValidFactsFixture() {
-  const ty = { written: "uint32_t", canonical: "unsigned int", is_pointer: false, is_const: false, is_volatile: false, record_id: null };
+  const ty = {
+    written: "uint32_t",
+    canonical: "unsigned int",
+    is_pointer: false,
+    is_const: false,
+    is_volatile: false,
+    record_id: null,
+    enum_id: null,
+    pointee_const: false,
+  };
   return {
     schema: "carat.facts/1",
     module: "ratelimit",
@@ -123,8 +144,8 @@ function makeValidFactsFixture() {
         defined: true,
         file: "examples/ratelimit.c",
         annotations: ["total"],
-        return_type: { written: "bool", canonical: "_Bool" },
-        params: [{ name: "b", type: { written: "ratelimit_bucket *", canonical: "struct ratelimit_bucket *", is_pointer: true, record_id: "rec:1" }, array_len: null }],
+        return_type: { written: "bool", canonical: "_Bool", pointee_const: false, enum_id: null },
+        params: [{ name: "b", type: { written: "ratelimit_bucket *", canonical: "struct ratelimit_bucket *", is_pointer: true, record_id: "rec:1", enum_id: null, pointee_const: false }, array_len: null }],
         calls: [{ callee: "carat_add_secs", line: 20, in_loop: false, const_len: null, size_arg_has_nonconst_mul: false, realloc_self_assign: false }],
         fn_refs: [],
         indirect_calls: 0,
@@ -139,7 +160,7 @@ function makeValidFactsFixture() {
       },
     ],
     declarations: [
-      { name: "ratelimit_take", file: "examples/ratelimit.h", line: 42, linkage: "external", return_type: { written: "bool", canonical: "_Bool" }, params: [ty] },
+      { name: "ratelimit_take", file: "examples/ratelimit.h", line: 42, linkage: "external", return_type: { written: "bool", canonical: "_Bool", pointee_const: false, enum_id: null }, params: [ty] },
     ],
     bodies: [
       {
@@ -165,9 +186,10 @@ function makeValidFactsFixture() {
         size_bytes: 24,
         align_bytes: 8,
         padding_bytes: 0,
-        fields: [{ id: "fld:1", name: "tokens", type: ty, array_len: null, is_private: true, line: 11 }],
+        fields: [{ id: "fld:1", name: "tokens", type: ty, array_len: null, offset_bytes: 0, element_type: null, is_private: true, line: 11 }],
       },
     ],
+    enums: [],
     globals: [
       { name: "g_init", file: "examples/ratelimit.c", line: 5, linkage: "internal", type: ty, has_init: true, fn_refs: [], casts: [], inits: [] },
     ],
@@ -249,6 +271,145 @@ test("the schema rejects a malformed atomic_ops entry", () => {
   delete missingOps.functions[0].atomic_ops;
   expect(validateFactsV1(missingOps).valid).toBe(false);
 });
+
+test("the schema requires the M1.5 delta fields and rejects malformed enums", () => {
+  const valid = makeValidFactsFixture();
+  expect(validateFactsV1(valid)).toEqual({ valid: true, errors: [] });
+
+  const enumDoc = structuredClone(valid) as any;
+  enumDoc.enums = [
+    {
+      id: "0x0000000c",
+      name: null,
+      typedef_names: ["ratelimit_error"],
+      decl_file: "examples/ratelimit.h",
+      decl_line: 29,
+      size_bytes: 4,
+      is_signed: false,
+      underlying_type: { written: "unsigned int", canonical: "unsigned int", pointee_const: false, enum_id: null },
+      variants: [{ name: "RATELIMIT_OK", value: 0 }],
+    },
+  ];
+  expect(validateFactsV1(enumDoc)).toEqual({ valid: true, errors: [] });
+
+  const noPointeeConst = structuredClone(valid) as any;
+  delete noPointeeConst.functions[0].params[0].type.pointee_const;
+  expect(validateFactsV1(noPointeeConst).valid).toBe(false);
+
+  const noEnumId = structuredClone(valid) as any;
+  delete noEnumId.records[0].fields[0].type.enum_id;
+  expect(validateFactsV1(noEnumId).valid).toBe(false);
+
+  const noOffset = structuredClone(valid) as any;
+  delete noOffset.records[0].fields[0].offset_bytes;
+  expect(validateFactsV1(noOffset).valid).toBe(false);
+
+  const negativeOffset = structuredClone(valid) as any;
+  negativeOffset.records[0].fields[0].offset_bytes = -8;
+  expect(validateFactsV1(negativeOffset).valid).toBe(false);
+
+  const noEnums = structuredClone(valid) as any;
+  delete noEnums.enums;
+  expect(validateFactsV1(noEnums).valid).toBe(false);
+
+  const elementType = (mutate: (doc: any) => void) => {
+    const doc = structuredClone(valid) as any;
+    mutate(doc);
+    return validateFactsV1(doc);
+  };
+  // element_type is `type_ref | null`, and anyOf must carry the full closed shape.
+  expect(
+    elementType((d) => {
+      d.records[0].fields[0].element_type = {
+        written: "uint32_t",
+        canonical: "unsigned int",
+        is_pointer: false,
+        is_const: false,
+        is_volatile: false,
+        record_id: null,
+        enum_id: null,
+        pointee_const: false,
+      };
+    }),
+  ).toEqual({ valid: true, errors: [] });
+  expect(elementType((d) => (d.records[0].fields[0].element_type = 7)).valid).toBe(false);
+  expect(
+    elementType((d) => {
+      d.records[0].fields[0].element_type = { written: "uint32_t", canonical: "unsigned int" };
+    }).valid,
+  ).toBe(false);
+
+  const badVariant = (mutate: (v: any) => void) => {
+    const doc = structuredClone(enumDoc) as any;
+    mutate(doc.enums[0].variants[0]);
+    return validateFactsV1(doc);
+  };
+  expect(badVariant((v) => (v.value = "0")).valid).toBe(false);
+  expect(badVariant((v) => delete v.name).valid).toBe(false);
+  expect(badVariant((v) => (v.note = "extra")).valid).toBe(false);
+
+  const badEnum = (mutate: (e: any) => void) => {
+    const doc = structuredClone(enumDoc) as any;
+    mutate(doc.enums[0]);
+    return validateFactsV1(doc);
+  };
+  expect(badEnum((e) => delete e.underlying_type).valid).toBe(false);
+  expect(badEnum((e) => (e.size_bytes = -4)).valid).toBe(false);
+  expect(badEnum((e) => (e.typedef_names = "ratelimit_error")).valid).toBe(false);
+});
+
+test("facts oracle: ratelimit emits its enum, pointee constness and exact field offsets", () => {
+  const doc: any = factsOf("examples/ratelimit.c");
+  const err = (doc.enums ?? []).find((e: any) => (e.typedef_names ?? []).includes("ratelimit_error"));
+  expect(err).toBeDefined();
+  // An anonymous `typedef enum` has no tag of its own; the alias is the spelling.
+  expect(err.name).toBeNull();
+  expect(err.typedef_names).toEqual(["ratelimit_error"]);
+  expect(err.decl_file).toBe("examples/ratelimit.h");
+  expect(err.decl_line).toBe(29);
+  expect(err.size_bytes).toBe(4);
+  expect(err.is_signed).toBe(false);
+  expect(err.variants).toEqual([
+    { name: "RATELIMIT_OK", value: 0 },
+    { name: "RATELIMIT_ZERO_CAPACITY", value: 1 },
+    { name: "RATELIMIT_ZERO_REFILL", value: 2 },
+  ]);
+
+  const fns = new Map<string, any>((doc.functions ?? []).filter((f: any) => f.defined).map((f: any) => [f.name, f]));
+  expect(fns.get("ratelimit_tokens").params[0].type.pointee_const).toBe(true);
+  expect(fns.get("ratelimit_tokens").params[0].type.is_const).toBe(false);
+  expect(fns.get("ratelimit_take").params[0].type.pointee_const).toBe(false);
+
+  const bucket = (doc.records ?? []).find((r: any) => (r.typedef_names ?? []).includes("ratelimit_bucket"));
+  expect(bucket.fields.map((f: any) => [f.name, f.offset_bytes])).toEqual([
+    ["_capacity", 0],
+    ["_tokens", 4],
+    ["_refill_per_s", 8],
+    ["_last", 16],
+  ]);
+  for (const f of bucket.fields) expect(f.element_type).toBeNull();
+
+  expect(validateFactsV1(doc)).toEqual({ valid: true, errors: [] });
+}, ORACLE_TIMEOUT_MS);
+
+test("facts oracle: spsc_ring keeps the array element beside the type and never unwraps it", () => {
+  const doc: any = factsOf("examples/spsc_ring.c");
+  const ring = (doc.records ?? []).find((r: any) => (r.typedef_names ?? []).includes("spsc_ring_t"));
+  const buf = ring.fields.find((f: any) => f.name === "_buf");
+  expect(buf.offset_bytes).toBe(16);
+  expect(buf.array_len).toBe("8");
+  expect(buf.element_type.written).toBe("uint32_t");
+  // TypeRef.record_id/enum_id unwrap pointers only; array element types live in
+  // FieldFact.element_type, so the array field itself carries no record.
+  expect(buf.type.record_id).toBeNull();
+  expect(buf.type.enum_id).toBeNull();
+
+  const fns = new Map<string, any>((doc.functions ?? []).filter((f: any) => f.defined).map((f: any) => [f.name, f]));
+  expect(fns.get("spsc_ring_len").params[0].type.pointee_const).toBe(true);
+  expect(fns.get("spsc_ring_push").params[0].type.pointee_const).toBe(false);
+
+  expect(validateFactsV1(doc)).toEqual({ valid: true, errors: [] });
+}, ORACLE_TIMEOUT_MS);
 
 test("atomic_ops reports op, ordering and cmpxchg failure ordering, and matches the atomics count", () => {
   const doc: any = factsOf("neg/atomic.c");

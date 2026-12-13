@@ -64,7 +64,9 @@ struct TypeRef {
   bool is_pointer = false;
   bool is_const = false;
   bool is_volatile = false;
-  std::string record_id; // empty => null
+  std::string record_id;   // empty => null
+  std::string enum_id;     // empty => null
+  bool pointee_const = false;
 };
 
 struct CallbackArgFact {
@@ -190,6 +192,8 @@ struct FieldFact {
   std::string array_len;
   bool is_private = false;
   unsigned line = 0;
+  uint64_t offset_bytes = 0;
+  std::optional<TypeRef> element_type;
 };
 
 struct RecordFact {
@@ -205,6 +209,23 @@ struct RecordFact {
   uint64_t align_bytes = 0;
   uint64_t padding_bytes = 0;
   std::vector<FieldFact> fields;
+};
+
+struct EnumVariantFact {
+  std::string name;
+  int64_t value = 0;
+};
+
+struct EnumFact {
+  std::string id;
+  std::string name; // empty => null
+  std::set<std::string> typedef_names;
+  std::string decl_file;
+  unsigned decl_line = 0;
+  uint64_t size_bytes = 0;
+  bool is_signed = false;
+  TypeRef underlying_type;
+  std::vector<EnumVariantFact> variants;
 };
 
 struct GlobalFact {
@@ -281,6 +302,7 @@ struct FactsState {
   std::vector<DeclFact> declarations;
   std::vector<BodyFact> bodies;
   std::map<std::string, RecordFact> records; // keyed by id
+  std::map<std::string, EnumFact> enums; // keyed by id
   std::map<std::string, GlobalFact> globals; // keyed by name
   std::vector<MacroFact> macros;
   std::vector<NullUseFact> all_null_uses;
@@ -461,8 +483,12 @@ static TypeRef make_type_ref(QualType qt, ASTContext &ctx) {
   tr.is_const = qt.isConstQualified();
   tr.is_volatile = qt.isVolatileQualified();
   QualType pointee = can->isPointerType() ? can->getPointeeType() : can;
+  tr.pointee_const = can->isPointerType() && can->getPointeeType().isConstQualified();
   if (const auto *rt = pointee->getAs<RecordType>()) {
     if (const auto *rd = rt->getDecl()) tr.record_id = ptr_id(rd->getCanonicalDecl());
+  }
+  if (const auto *et = pointee->getAs<EnumType>()) {
+    if (const auto *ed = et->getDecl()) tr.enum_id = ptr_id(ed->getCanonicalDecl());
   }
   return tr;
 }
@@ -505,8 +531,11 @@ static llvm::json::Value type_to_json(const TypeRef &t) {
   o["is_pointer"] = t.is_pointer;
   o["is_const"] = t.is_const;
   o["is_volatile"] = t.is_volatile;
+  o["pointee_const"] = t.pointee_const;
   if (t.record_id.empty()) o["record_id"] = nullptr;
   else o["record_id"] = t.record_id;
+  if (t.enum_id.empty()) o["enum_id"] = nullptr;
+  else o["enum_id"] = t.enum_id;
   return o;
 }
 
@@ -740,6 +769,9 @@ static void write_facts_json() {
       fo["type"] = type_to_json(f.type);
       if (f.array_len.empty()) fo["array_len"] = nullptr;
       else fo["array_len"] = f.array_len;
+      fo["offset_bytes"] = static_cast<int64_t>(f.offset_bytes);
+      if (f.element_type) fo["element_type"] = type_to_json(*f.element_type);
+      else fo["element_type"] = nullptr;
       fo["is_private"] = f.is_private;
       fo["line"] = static_cast<int64_t>(f.line);
       fs.push_back(std::move(fo));
@@ -748,6 +780,34 @@ static void write_facts_json() {
     recs.push_back(std::move(ro));
   }
   root["records"] = std::move(recs);
+
+  // enums
+  llvm::json::Array ens;
+  for (const auto &[id, e] : g_facts.enums) {
+    if (e.id.empty()) continue;
+    llvm::json::Object eo;
+    eo["id"] = e.id;
+    if (e.name.empty()) eo["name"] = nullptr;
+    else eo["name"] = e.name;
+    llvm::json::Array etns;
+    for (const auto &tn : e.typedef_names) etns.push_back(tn);
+    eo["typedef_names"] = std::move(etns);
+    eo["decl_file"] = e.decl_file;
+    eo["decl_line"] = static_cast<int64_t>(e.decl_line);
+    eo["size_bytes"] = static_cast<int64_t>(e.size_bytes);
+    eo["is_signed"] = e.is_signed;
+    eo["underlying_type"] = type_to_json(e.underlying_type);
+    llvm::json::Array evs;
+    for (const auto &v : e.variants) {
+      llvm::json::Object vo;
+      vo["name"] = v.name;
+      vo["value"] = v.value;
+      evs.push_back(std::move(vo));
+    }
+    eo["variants"] = std::move(evs);
+    ens.push_back(std::move(eo));
+  }
+  root["enums"] = std::move(ens);
 
   // globals
   llvm::json::Array gls;
@@ -1310,18 +1370,23 @@ public:
       rf.size_bytes = layout.getSize().getQuantity();
       rf.align_bytes = layout.getAlignment().getQuantity();
       uint64_t fields_sum = 0;
+      unsigned field_idx = 0;
       for (const FieldDecl *FD : RD->fields()) {
         FieldFact ff;
         ff.id = ptr_id(FD->getCanonicalDecl());
         ff.name = FD->getNameAsString();
         ff.type = make_type_ref(FD->getType(), Ctx);
-        if (const auto *CAT = Ctx.getAsConstantArrayType(FD->getType()))
+        if (const auto *CAT = Ctx.getAsConstantArrayType(FD->getType())) {
           ff.array_len = std::to_string(CAT->getSize().getZExtValue());
+          ff.element_type = make_type_ref(CAT->getElementType(), Ctx);
+        }
+        ff.offset_bytes = layout.getFieldOffset(field_idx) / 8;
         ff.is_private = !ff.name.empty() && ff.name[0] == '_';
         ff.line = loc_line(FD->getLocation());
         if (!RD->isUnion()) fields_sum += Ctx.getTypeSizeInChars(FD->getType()).getQuantity();
         else fields_sum = std::max<uint64_t>(fields_sum, Ctx.getTypeSizeInChars(FD->getType()).getQuantity());
         rf.fields.push_back(std::move(ff));
+        ++field_idx;
       }
       if (rf.size_bytes > fields_sum) rf.padding_bytes = rf.size_bytes - fields_sum;
     }
@@ -1331,11 +1396,47 @@ public:
     return true;
   }
 
+  bool VisitEnumDecl(EnumDecl *ED) {
+    if (!ED->isCompleteDefinition()) return true;
+    if (ED->isImplicit()) return true;
+    std::string f = loc_file(ED->getLocation());
+    if (!is_project_file(f)) return true;
+    std::string id = ptr_id(ED->getCanonicalDecl());
+    EnumFact ef;
+    ef.id = id;
+    ef.name = ED->getNameAsString();
+    ef.decl_file = f;
+    ef.decl_line = loc_line(ED->getLocation());
+    if (!ED->isInvalidDecl()) {
+      QualType int_ty = ED->getIntegerType();
+      if (!int_ty.isNull()) {
+        ef.size_bytes = Ctx.getTypeSizeInChars(int_ty).getQuantity();
+        ef.is_signed = int_ty->isSignedIntegerType();
+        ef.underlying_type = make_type_ref(int_ty, Ctx);
+      }
+    }
+    for (const EnumConstantDecl *ECD : ED->enumerators())
+      ef.variants.push_back({ECD->getNameAsString(), ECD->getInitVal().getExtValue()});
+    // VisitTypedefNameDecl may have run first and recorded the alias.
+    auto it = g_facts.enums.find(id);
+    if (it != g_facts.enums.end()) ef.typedef_names = std::move(it->second.typedef_names);
+    g_facts.enums[id] = std::move(ef);
+    return true;
+  }
+
   bool VisitTypedefNameDecl(TypedefNameDecl *TD) {
     QualType qt = TD->getUnderlyingType().getCanonicalType();
     if (const auto *RT = qt->getAs<RecordType>()) {
       std::string id = ptr_id(RT->getDecl()->getCanonicalDecl());
       g_facts.records[id].typedef_names.insert(TD->getNameAsString());
+    } else if (const auto *ET = qt->getAs<EnumType>()) {
+      if (const auto *ED = ET->getDecl()) {
+        std::string ef = loc_file(ED->getLocation());
+        if (is_project_file(ef)) {
+          std::string id = ptr_id(ED->getCanonicalDecl());
+          g_facts.enums[id].typedef_names.insert(TD->getNameAsString());
+        }
+      }
     }
     return true;
   }
