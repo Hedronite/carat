@@ -1,8 +1,102 @@
 use crate::config::CaratConfig;
-use crate::facts::extract_one;
+use crate::facts::{extract_one, FactsDoc};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
+
+/// Canonical datum hash over `BTreeMap`-sorted `(key, hash)` pairs.
+///
+/// Byte-identical to `extractor/carat_extract.cpp` (`sha256_hex16` over
+/// `[["<k>","<h>"],...]`, first eight digest bytes, lowercase hex).
+pub fn canonical_hash(items: &BTreeMap<String, String>) -> String {
+    let mut buf = String::from("[");
+    let mut first = true;
+    for (k, h) in items {
+        if !first {
+            buf.push(',');
+        }
+        first = false;
+        buf.push_str("[\"");
+        buf.push_str(k);
+        buf.push_str("\",\"");
+        buf.push_str(h);
+        buf.push_str("\"]");
+    }
+    buf.push(']');
+    sha256_hex16(&buf)
+}
+
+fn sha256_hex16(data: &str) -> String {
+    let digest = Sha256::digest(data.as_bytes());
+    let mut out = String::with_capacity(16);
+    for byte in &digest[..8] {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+pub fn lock_items(facts: &FactsDoc) -> BTreeMap<String, String> {
+    facts
+        .datum
+        .items
+        .iter()
+        .map(|it| (it.key.clone(), it.hash.clone()))
+        .collect()
+}
+
+pub fn missing_header(header: &str, lockfile: &str) -> String {
+    format!("datum header '{header}' has no entry in {lockfile}")
+}
+
+/// Fail-closed datum verification shared by `carat datum diff` and
+/// `carat emit-rust`. The lock lookup key is exclusively `facts.datum.header`.
+pub fn verify_lock(
+    facts: &FactsDoc,
+    lock: &HashMap<String, BTreeMap<String, String>>,
+    lockfile: &str,
+) -> Result<(), String> {
+    let header = facts.datum.header.as_deref().ok_or_else(|| {
+        format!(
+            "module '{}' has no datum header; cannot verify {lockfile}",
+            facts.module
+        )
+    })?;
+    let Some(was) = lock.get(header) else {
+        return Err(missing_header(header, lockfile));
+    };
+    let now = lock_items(facts);
+    for (key, hash) in &now {
+        match was.get(key) {
+            Some(old) if old == hash => {}
+            Some(old) => {
+                return Err(format!(
+                    "datum item '{key}' changed for {header} ({old} -> {hash}); re-lock and sign"
+                ))
+            }
+            None => {
+                return Err(format!(
+                    "datum item '{key}' is new for {header}; re-lock and sign"
+                ))
+            }
+        }
+    }
+    for key in was.keys() {
+        if !now.contains_key(key) {
+            return Err(format!(
+                "datum item '{key}' was removed from {header}; re-lock and sign"
+            ));
+        }
+    }
+    let canonical = canonical_hash(&now);
+    match facts.datum.hash.as_deref() {
+        Some(hash) if hash == canonical => Ok(()),
+        Some(hash) => Err(format!(
+            "datum hash mismatch for {header}: facts say {hash}, items hash to {canonical}"
+        )),
+        None => Err(format!("facts for {header} carry no datum hash")),
+    }
+}
 
 pub fn run_datum(sub: &str, hs: &[String]) -> Result<i32, String> {
     let mut headers: Vec<String> = if hs.is_empty() {
@@ -45,11 +139,7 @@ pub fn run_datum(sub: &str, hs: &[String]) -> Result<i32, String> {
         "lock" => {
             let mut lock: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
             for (h, doc) in headers.iter().zip(docs.iter()) {
-                let mut m = BTreeMap::new();
-                for it in &doc.datum.items {
-                    m.insert(it.key.clone(), it.hash.clone());
-                }
-                lock.insert(h.clone(), m);
+                lock.insert(h.clone(), lock_items(doc));
             }
             let s = serde_json::to_string_pretty(&lock).map_err(|e| e.to_string())?;
             let lock_path = CaratConfig::get().lockfile_path.clone();
@@ -58,34 +148,37 @@ pub fn run_datum(sub: &str, hs: &[String]) -> Result<i32, String> {
             Ok(0)
         }
         "diff" => {
-            let text = fs::read_to_string(CaratConfig::get().lockfile_path.clone()).map_err(|e| e.to_string())?;
+            let lock_path = CaratConfig::get().lockfile_path.clone();
+            let label = lock_path.display().to_string();
+            let text = fs::read_to_string(&lock_path).map_err(|e| e.to_string())?;
             let lock: HashMap<String, BTreeMap<String, String>> =
                 serde_json::from_str(&text).map_err(|e| e.to_string())?;
             let mut changed = 0usize;
             for (h, doc) in headers.iter().zip(docs.iter()) {
-                let mut now = BTreeMap::new();
-                for it in &doc.datum.items {
-                    now.insert(it.key.clone(), it.hash.clone());
-                }
-                let empty = BTreeMap::new();
-                let was = lock.get(h).unwrap_or(&empty);
+                let header = doc.datum.header.clone().unwrap_or_else(|| h.clone());
+                let now = lock_items(doc);
+                let Some(was) = lock.get(&header) else {
+                    changed += 1;
+                    println!("{}", missing_header(&header, &label));
+                    continue;
+                };
                 for (k, v) in &now {
                     match was.get(k) {
                         Some(old_v) if old_v == v => {}
                         Some(_) => {
                             changed += 1;
-                            println!("changed  {h}  {k}");
+                            println!("changed  {header}  {k}");
                         }
                         None => {
                             changed += 1;
-                            println!("added    {h}  {k}");
+                            println!("added    {header}  {k}");
                         }
                     }
                 }
                 for k in was.keys() {
                     if !now.contains_key(k) {
                         changed += 1;
-                        println!("removed  {h}  {k}");
+                        println!("removed  {header}  {k}");
                     }
                 }
             }
