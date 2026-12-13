@@ -44,6 +44,9 @@ pub struct TypeRef {
     pub is_volatile: bool,
     #[serde(default)]
     pub record_id: Option<String>,
+    pub pointee_const: Option<bool>,
+    #[serde(default)]
+    pub enum_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -193,6 +196,9 @@ pub struct FieldFact {
     pub ty: TypeRef,
     pub is_private: bool,
     pub array_len: Option<String>,
+    pub offset_bytes: Option<u64>,
+    #[serde(default)]
+    pub element_type: Option<TypeRef>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -207,6 +213,33 @@ pub struct RecordFact {
     #[serde(default)]
     pub enclosing_fn: Option<String>,
     pub fields: Vec<FieldFact>,
+    #[serde(default)]
+    pub size_bytes: u64,
+    #[serde(default)]
+    pub align_bytes: u64,
+    #[serde(default)]
+    pub padding_bytes: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EnumVariantFact {
+    pub name: String,
+    pub value: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EnumFact {
+    pub id: String,
+    pub name: Option<String>,
+    #[serde(default)]
+    pub typedef_names: Vec<String>,
+    pub decl_file: String,
+    pub decl_line: u64,
+    pub size_bytes: u64,
+    pub is_signed: bool,
+    pub underlying_type: TypeRef,
+    #[serde(default)]
+    pub variants: Vec<EnumVariantFact>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -312,6 +345,8 @@ pub struct FactsDoc {
     pub declarations: Vec<DeclFact>,
     pub bodies: Vec<BodyFact>,
     pub records: Vec<RecordFact>,
+    #[serde(default)]
+    pub enums: Vec<EnumFact>,
     pub globals: Vec<GlobalFact>,
     pub datum: DatumFact,
     pub macros: Vec<MacroFact>,
