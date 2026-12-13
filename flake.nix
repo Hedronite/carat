@@ -90,6 +90,7 @@
               impl,
               lockfile,
               extraIncludes ? [ ],
+              emitRust ? true,
             }:
             let
               extraIncShell = pkgs.lib.concatMapStringsSep "\n" (d: ''
@@ -146,6 +147,14 @@
                 FACTS_FILE="$TMPDIR/build/facts/''${FACTS_SLUG}.facts.json"
                 test -f "$FACTS_FILE"
 
+                ${nixpkgs.lib.optionalString emitRust ''
+                  ${carat}/bin/carat emit-rust \
+                    --facts "$FACTS_FILE" \
+                    --lockfile ${lockfile} \
+                    --ledger "$TMPDIR/ledger.json" \
+                    --out "$TMPDIR/${name}.rs"
+                ''}
+
                 mkdir -p "$TMPDIR/obj"
                 ${llvm.clang}/bin/clang \
                   -std=c23 \
@@ -166,6 +175,9 @@
                 sed -E 's/"seconds":[[:space:]]*[0-9]+(\.[0-9]+)?/"seconds": 0/g' "$TMPDIR/ledger.json" > "$TMPDIR/ledger.det.json"
                 install -Dm644 "$TMPDIR/ledger.det.json" "$out/share/carat/ledger.json"
                 install -Dm644 ${lockfile} "$out/share/carat/datum.lock"
+                ${nixpkgs.lib.optionalString emitRust ''
+                  install -Dm644 "$TMPDIR/${name}.rs" "$out/share/carat/${name}.rs"
+                ''}
                 runHook postBuild
               '';
               installPhase = ":";
@@ -254,6 +266,20 @@
         system:
         let
           s = perSystem system;
+          buildDatumRatelimit = s.buildDatum {
+            name = "ratelimit";
+            src = s.ratelimitAbiSrc;
+            header = "examples/ratelimit.h";
+            impl = "examples/ratelimit.c";
+            lockfile = "${self}/datum.lock";
+          };
+          buildDatumSpscRing = s.buildDatum {
+            name = "spsc_ring";
+            src = s.spscRingAbiSrc;
+            header = "examples/spsc_ring.h";
+            impl = "examples/spsc_ring.c";
+            lockfile = "${self}/datum.lock";
+          };
         in
         {
           bun-test = s.pkgs.stdenv.mkDerivation (({
@@ -262,6 +288,7 @@
             src = self;
             nativeBuildInputs = [
               s.pkgs.bun
+              s.pkgs.rustc
               s.carat
             ];
             dontConfigure = true;
@@ -270,6 +297,7 @@
               ${s.sandboxWork}
               ${s.gateEnv}
               ${s.pkgs.bun}/bin/bun test tests/facts_oracle.test.ts
+              ${s.pkgs.bun}/bin/bun test tests/emit_rust.test.ts
               ${s.pkgs.bun}/bin/bun test tests/neg.test.ts
               runHook postBuild
             '';
@@ -308,21 +336,166 @@
             '';
           }) // s.checkHardening);
 
-          build-datum-ratelimit = s.buildDatum {
-            name = "ratelimit";
-            src = s.ratelimitAbiSrc;
-            header = "examples/ratelimit.h";
-            impl = "examples/ratelimit.c";
-            lockfile = "${self}/datum.lock";
-          };
+          build-datum-ratelimit = buildDatumRatelimit;
 
-          build-datum-spsc-ring = s.buildDatum {
-            name = "spsc_ring";
-            src = s.spscRingAbiSrc;
-            header = "examples/spsc_ring.h";
-            impl = "examples/spsc_ring.c";
-            lockfile = "${self}/datum.lock";
-          };
+          build-datum-spsc-ring = buildDatumSpscRing;
+
+          carat-ffi-test = s.pkgs.stdenv.mkDerivation (({
+            pname = "carat-ffi-test";
+            version = "0.2.0";
+            src = self;
+            nativeBuildInputs = [
+              s.pkgs.rustc
+            ];
+            dontConfigure = true;
+            buildPhase = ''
+              runHook preBuild
+              export HOME=$TMPDIR/home
+              mkdir -p "$HOME"
+
+              ${s.pkgs.rustc}/bin/rustc --edition 2021 --test ${self}/carat-ffi/src/lib.rs -o "$TMPDIR/carat_ffi_unit"
+              "$TMPDIR/carat_ffi_unit"
+
+              ${s.pkgs.rustc}/bin/rustc --edition 2021 --crate-type lib --crate-name carat_ffi ${self}/carat-ffi/src/lib.rs -o "$TMPDIR/libcarat_ffi.rlib"
+
+              cat > "$TMPDIR/ffi_test.rs" <<'CARAT_FFI_TEST'
+              use std::path::Path;
+
+              pub mod spsc_ring {
+                  include!("${buildDatumSpscRing}/share/carat/spsc_ring.rs");
+              }
+
+              pub mod ratelimit {
+                  include!("${buildDatumRatelimit}/share/carat/ratelimit.rs");
+              }
+
+              carat_ffi::assert_datum_hash!(spsc_ring::DATUM_HASH, "c56c58b69c49224e");
+              carat_ffi::assert_datum_hash!(ratelimit::DATUM_HASH, "d3c936da6f18c384");
+
+              const _: () = spsc_ring::assert_datum_hash("c56c58b69c49224e");
+              const _: () = ratelimit::assert_datum_hash("d3c936da6f18c384");
+
+              fn main() {
+                  let lock = Path::new("${self}/datum.lock");
+
+                  let spsc =
+                      carat_ffi::verify_bundle(Path::new("${buildDatumSpscRing}"), "spsc_ring", Some(lock))
+                          .expect("spsc_ring bundle should verify");
+                  assert_eq!(spsc.datum_hash, "c56c58b69c49224e");
+                  assert!(spsc.lib_dir.join("libspsc_ring.a").is_file());
+                  assert!(spsc.rs_path.is_file());
+
+                  let rate =
+                      carat_ffi::verify_bundle(Path::new("${buildDatumRatelimit}"), "ratelimit", Some(lock))
+                          .expect("ratelimit bundle should verify");
+                  assert_eq!(rate.datum_hash, "d3c936da6f18c384");
+                  assert!(rate.lib_dir.join("libratelimit.a").is_file());
+
+                  let tmp = std::env::var("TMPDIR").expect("TMPDIR");
+                  let mut drifted_bytes = std::fs::read(lock).expect("read datum.lock");
+                  drifted_bytes.push(b'\n');
+                  let drifted_lock = Path::new(&tmp).join("carat-ffi-drifted.lock");
+                  std::fs::write(&drifted_lock, &drifted_bytes).expect("write drifted lock");
+                  assert!(
+                      carat_ffi::verify_bundle(
+                          Path::new("${buildDatumSpscRing}"),
+                          "spsc_ring",
+                          Some(drifted_lock.as_path()),
+                      )
+                      .is_err(),
+                      "a drifted lockfile must be rejected"
+                  );
+
+                  let mut ring = spsc_ring::spsc_ring_t::zeroed();
+                  spsc_ring::spsc_ring_init(&mut ring);
+                  assert_eq!(spsc_ring::spsc_ring_len(&ring), 0);
+
+                  assert!(spsc_ring::spsc_ring_push(&mut ring, 11));
+                  assert!(spsc_ring::spsc_ring_push(&mut ring, 22));
+                  assert!(spsc_ring::spsc_ring_push(&mut ring, 33));
+                  assert_eq!(spsc_ring::spsc_ring_len(&ring), 3);
+
+                  let mut out: u32 = 0;
+                  assert!(spsc_ring::spsc_ring_pop(&mut ring, &mut out));
+                  assert_eq!(out, 11);
+                  assert!(spsc_ring::spsc_ring_pop(&mut ring, &mut out));
+                  assert_eq!(out, 22);
+                  assert!(spsc_ring::spsc_ring_pop(&mut ring, &mut out));
+                  assert_eq!(out, 33);
+                  assert_eq!(spsc_ring::spsc_ring_len(&ring), 0);
+                  assert!(!spsc_ring::spsc_ring_pop(&mut ring, &mut out));
+
+                  for i in 0..spsc_ring::SPSC_RING_CAP {
+                      assert!(spsc_ring::spsc_ring_push(&mut ring, i));
+                  }
+                  assert!(!spsc_ring::spsc_ring_push(&mut ring, 99), "a full ring must refuse a push");
+                  assert_eq!(spsc_ring::spsc_ring_len(&ring), spsc_ring::SPSC_RING_CAP);
+                  for _ in 0..spsc_ring::SPSC_RING_CAP {
+                      assert!(spsc_ring::spsc_ring_pop(&mut ring, &mut out));
+                  }
+                  assert_eq!(spsc_ring::spsc_ring_len(&ring), 0);
+
+                  let epoch = ratelimit::carat_instant { sec: 0, nsec: 0 };
+                  let mut bucket = ratelimit::ratelimit_bucket::zeroed();
+                  assert_eq!(
+                      ratelimit::ratelimit_new(&mut bucket, 2, 1, epoch),
+                      ratelimit::ratelimit_error::RATELIMIT_OK
+                  );
+                  assert_eq!(ratelimit::ratelimit_capacity(&bucket), 2);
+                  assert_eq!(ratelimit::ratelimit_refill_per_s(&bucket), 1);
+                  assert_eq!(ratelimit::ratelimit_tokens(&bucket), 2);
+                  assert_eq!(ratelimit::ratelimit_last(&bucket), epoch);
+
+                  assert!(ratelimit::ratelimit_take(&mut bucket, epoch));
+                  assert_eq!(ratelimit::ratelimit_tokens(&bucket), 1);
+                  assert!(ratelimit::ratelimit_take(&mut bucket, epoch));
+                  assert_eq!(ratelimit::ratelimit_tokens(&bucket), 0);
+                  assert!(!ratelimit::ratelimit_take(&mut bucket, epoch), "an empty bucket must refuse");
+
+                  let one_sec = ratelimit::carat_instant { sec: 1, nsec: 0 };
+                  assert!(ratelimit::ratelimit_take(&mut bucket, one_sec), "one idle second refills one token");
+                  assert_eq!(ratelimit::ratelimit_tokens(&bucket), 0);
+
+                  assert_eq!(
+                      ratelimit::ratelimit_new(&mut bucket, 0, 1, epoch),
+                      ratelimit::ratelimit_error::RATELIMIT_ZERO_CAPACITY
+                  );
+                  assert_eq!(
+                      ratelimit::ratelimit_new(&mut bucket, 4, 0, epoch),
+                      ratelimit::ratelimit_error::RATELIMIT_ZERO_REFILL
+                  );
+              }
+              CARAT_FFI_TEST
+
+              ${s.pkgs.rustc}/bin/rustc --edition 2021 \
+                --extern carat_ffi="$TMPDIR/libcarat_ffi.rlib" \
+                -L native=${buildDatumSpscRing}/lib -l static=spsc_ring \
+                -L native=${buildDatumRatelimit}/lib -l static=ratelimit \
+                "$TMPDIR/ffi_test.rs" -o "$TMPDIR/ffi_test"
+              "$TMPDIR/ffi_test"
+
+              cat > "$TMPDIR/bad_hash.rs" <<'CARAT_FFI_BAD'
+              pub mod spsc_ring {
+                  include!("${buildDatumSpscRing}/share/carat/spsc_ring.rs");
+              }
+
+              carat_ffi::assert_datum_hash!(spsc_ring::DATUM_HASH, "d56c58b69c49224e");
+              CARAT_FFI_BAD
+
+              if ${s.pkgs.rustc}/bin/rustc --edition 2021 --crate-type lib \
+                --extern carat_ffi="$TMPDIR/libcarat_ffi.rlib" \
+                "$TMPDIR/bad_hash.rs" -o "$TMPDIR/bad_hash.rlib"; then
+                echo "carat-ffi-test: a mutated datum hash compiled; the negative tooth failed"
+                exit 1
+              fi
+
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/pass
+            '';
+          }) // s.checkHardening);
 
           build-datum-tamper = s.pkgs.stdenv.mkDerivation (({
             pname = "carat-build-datum-tamper";
