@@ -149,6 +149,8 @@ pub struct ParsedOpts {
     pub files: Vec<String>,
     pub only: Vec<String>,
     pub stale: bool,
+    pub facts: Option<String>,
+    pub out: Option<String>,
 }
 
 pub fn parse_flags(cmd: &str, args: &[String]) -> Result<(ParsedOpts, Vec<String>), String> {
@@ -177,6 +179,14 @@ pub fn parse_flags(cmd: &str, args: &[String]) -> Result<(ParsedOpts, Vec<String
             "--lockfile" => {
                 i += 1;
                 opts.lockfile = Some(take_arg(args, i)?);
+            }
+            "--facts" if cmd == "emit-rust" => {
+                i += 1;
+                opts.facts = Some(take_arg(args, i)?);
+            }
+            "--out" if cmd == "emit-rust" => {
+                i += 1;
+                opts.out = Some(take_arg(args, i)?);
             }
             "--file" if cmd == "prove" => {
                 i += 1;

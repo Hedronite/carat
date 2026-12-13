@@ -2,6 +2,7 @@ mod bounds;
 mod check;
 mod config;
 mod datum;
+mod emit_rust;
 mod facts;
 mod program;
 mod prove;
@@ -26,6 +27,10 @@ fn run(cmd: &str, args: &[String], json_flag: bool) -> Result<i32, String> {
             }
             datum::run_datum(&rest[0], &rest[1..])
         }
+        "emit-rust" => {
+            let (opts, rest) = config::activate("emit-rust", args)?;
+            emit_rust::run_emit_rust(&opts, &rest)
+        }
         "prove" => {
             let (opts, rest) = config::activate("prove", args)?;
             let stale = opts.stale;
@@ -46,14 +51,14 @@ fn run(cmd: &str, args: &[String], json_flag: bool) -> Result<i32, String> {
             }
             prove::run_spec(&rest[0])
         }
-        _ => Err("usage: carat check|bounds|datum|prove|spec".to_string()),
+        _ => Err("usage: carat check|bounds|datum|prove|spec|emit-rust".to_string()),
     }
 }
 
 fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.is_empty() {
-        eprintln!("usage: carat check|bounds|datum|prove|spec");
+        eprintln!("usage: carat check|bounds|datum|prove|spec|emit-rust");
         std::process::exit(2);
     }
     let cmd = raw[0].clone();
