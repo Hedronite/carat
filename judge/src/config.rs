@@ -15,6 +15,7 @@ pub struct CaratConfig {
     pub analysis_cc: String,
     pub extractor_plugin: String,
     pub cbmc: String,
+    pub spec_small_cap: Option<u32>,
 }
 
 impl CaratConfig {
@@ -44,7 +45,7 @@ impl CaratConfig {
         }
     }
 
-    pub fn from_env_and_cli(opts: &ParsedOpts) -> Self {
+    pub fn from_env_and_cli(opts: &ParsedOpts) -> Result<Self, String> {
         let build_dir = opts
             .build_dir
             .clone()
@@ -68,6 +69,22 @@ impl CaratConfig {
             env::var("CARAT_EXTRACTOR_PLUGIN").unwrap_or_else(|_| Self::default_extractor());
         let cbmc = env::var("CARAT_CBMC").unwrap_or_else(|_| "cbmc".to_string());
 
+        let spec_small_cap = match opts.small_cap {
+            Some(n) => Some(n),
+            None => match env::var("CARAT_SPEC_SMALL_CAP") {
+                Ok(v) => {
+                    let n: u32 = v
+                        .parse()
+                        .map_err(|_| format!("CARAT_SPEC_SMALL_CAP: '{v}' is not a positive integer"))?;
+                    if n == 0 {
+                        return Err("CARAT_SPEC_SMALL_CAP: must be >= 1".to_string());
+                    }
+                    Some(n)
+                }
+                Err(_) => None,
+            },
+        };
+
         let mut include_dirs = Vec::new();
         if !opts.includes.is_empty() {
             include_dirs.extend(opts.includes.clone());
@@ -88,7 +105,7 @@ impl CaratConfig {
             include_dirs.push(include_dir.clone());
         }
 
-        CaratConfig {
+        Ok(CaratConfig {
             build_dir: PathBuf::from(build_dir),
             ledger_path: PathBuf::from(ledger_path),
             lockfile_path: PathBuf::from(lockfile_path),
@@ -98,7 +115,8 @@ impl CaratConfig {
             analysis_cc,
             extractor_plugin,
             cbmc,
-        }
+            spec_small_cap,
+        })
     }
 
     pub fn include_args(&self) -> Vec<String> {
@@ -151,6 +169,7 @@ pub struct ParsedOpts {
     pub stale: bool,
     pub facts: Option<String>,
     pub out: Option<String>,
+    pub small_cap: Option<u32>,
 }
 
 pub fn parse_flags(cmd: &str, args: &[String]) -> Result<(ParsedOpts, Vec<String>), String> {
@@ -199,6 +218,17 @@ pub fn parse_flags(cmd: &str, args: &[String]) -> Result<(ParsedOpts, Vec<String
             "--stale" if cmd == "prove" => {
                 opts.stale = true;
             }
+            "--small-cap" if cmd == "spec" => {
+                i += 1;
+                let v = take_arg(args, i)?;
+                let n: u32 = v
+                    .parse()
+                    .map_err(|_| format!("--small-cap: '{v}' is not a positive integer"))?;
+                if n == 0 {
+                    return Err("--small-cap: must be >= 1".to_string());
+                }
+                opts.small_cap = Some(n);
+            }
             other if other.starts_with('-') => {
                 return Err(format!("unknown flag: {other}"));
             }
@@ -226,7 +256,7 @@ pub fn activate(cmd: &str, args: &[String]) -> Result<(ParsedOpts, Vec<String>),
             env::set_current_dir(&root).map_err(|e| format!("chdir CARAT_ROOT: {e}"))?;
         }
     }
-    let cfg = CaratConfig::from_env_and_cli(&opts);
+    let cfg = CaratConfig::from_env_and_cli(&opts)?;
     CaratConfig::init(cfg)?;
     Ok((opts, rest))
 }
