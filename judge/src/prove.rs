@@ -1027,11 +1027,17 @@ fn spec_check(p: &Program, all_facts: &[FactsDoc], mutant: &MutantInput) -> Valu
     } else {
         Vec::new()
     };
-    let defs: Vec<&str> = if uses_tasks {
-        vec!["-DCARAT_PURE"]
+    let mut owned_defs: Vec<String> = if uses_tasks {
+        vec!["-DCARAT_PURE".to_string()]
     } else {
         Vec::new()
     };
+    // G0: opt-in CARAT_SPEC_SMALL_CAP forwarded as a CBMC harness define.
+    // Default (unset) is byte-identical to before the knob existed.
+    if let Some(n) = CaratConfig::get().spec_small_cap {
+        owned_defs.push(format!("-DCARAT_SPEC_SMALL_CAP={n}"));
+    }
+    let defs: Vec<&str> = owned_defs.iter().map(String::as_str).collect();
     let dir = CaratConfig::get().spec_dir().join(&mutant.module).to_string_lossy().into_owned();
     let _ = fs::create_dir_all(&dir);
     let parent_name = Path::new(&mutant.file)

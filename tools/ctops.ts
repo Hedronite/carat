@@ -416,6 +416,9 @@ async function mutation() {
 // public function now behaves differently (original and mutant side by side).
 // A difference with every claim holding is a spec gap: a promise nobody wrote.
 async function spec() {
+  // G0: the opt-in SMALL_CAP knob (CARAT_SPEC_SMALL_CAP=N or --small-cap N).
+  const smallCap = process.env.CARAT_SPEC_SMALL_CAP;
+  const knob = smallCap ? `-DCARAT_SPEC_SMALL_CAP=${smallCap}` : "";
   const acks: any[] = cfg.spec?.acks ?? [];
   const isAcked = (r: any) => acks.some((a) => a.file === r.file && a.line === r.line && a.mutator === r.mutator && !expired(a.expires));
   const base = `${OUT}/spec`;
@@ -446,6 +449,9 @@ async function spec() {
   };
   const keyOf = (file: string) => {
     const h = createHash("sha256").update(readFileSync(caratBin()));
+    // G0: the knob is part of the cache key, so a Stage-2+ verdict can never
+    // collide with a legacy (knobless) entry for the same module.
+    if (knob) h.update(knob);
     for (const dep of depsOf(file)) h.update(dep).update("\0").update(readFileSync(dep, "utf8")).update("\0");
     return h.digest("hex").slice(0, 16);
   };
@@ -468,7 +474,9 @@ async function spec() {
   let fresh: any[] = [];
   if (jobs.length) {
     writeFileSync(`${base}/batch.json`, JSON.stringify(jobs));
-    const r = await shAsync([caratBin(), "spec", `${base}/batch.json`], 3_600_000);
+    const specArgs = [caratBin(), "spec", `${base}/batch.json`];
+    if (smallCap) specArgs.push("--small-cap", smallCap);
+    const r = await shAsync(specArgs, 3_600_000);
     const parsed = r.out.split("\n").filter((x) => x.startsWith("{")).map((x) => JSON.parse(x));
     fresh = parsed.map((v: any) => { const mu = viable[jobs.find((j) => j.file === v.file)!.k]; return { ...mu, ...v, file: mu.file }; });
   }
