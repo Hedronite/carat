@@ -1157,6 +1157,15 @@ fn spec_check(p: &Program, all_facts: &[FactsDoc], mutant: &MutantInput) -> Valu
     // Stage 2: concrete differential pre-pass. If Stage 2 convicts the
     // mutant (gap), short-circuit before CBMC Stage 3.
     let stage2 = crate::spec_diff::stage2_check(p, all_facts, mutant);
+    // Record the Stage 2 outcome in the verdict so the cache can show
+    // every claim-survivor was evaluated through the harness (skip-CBMC
+    // audit trail). The field is absent when Stage 2 is not applicable
+    // (no supported public fns reachable from the mutated line).
+    if let Some(v) = stage2.get("verdict").and_then(|v| v.as_str()) {
+        if v != "unknown" {
+            obj.insert("stage2".into(), Value::String(v.to_string()));
+        }
+    }
     if stage2.get("verdict").and_then(|v| v.as_str()) == Some("gap") {
         if let Some(w) = stage2.get("witness").cloned() {
             obj.insert("witness".into(), w);
