@@ -6,6 +6,7 @@ mod emit_rust;
 mod facts;
 mod program;
 mod prove;
+mod spec_diff;
 
 use crate::facts::load_facts;
 use crate::program::{default_files, facts_to_module, Program};

@@ -1,5 +1,6 @@
 # Build outputs (make, ctops, prove and spec drivers): all regenerable.
 build/
+judge/target/
 extractor/carat_extract.dylib
 proofs/.lake/
 *.dSYM/
