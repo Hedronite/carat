@@ -255,7 +255,7 @@ fn include_prelude() -> String {
 #include <string.h>
 #include <unistd.h>
 #include <signal.h>
-#include <sys/wait.h>
+#include <setjmp.h>
 
 #ifndef N_INPUTS
 #define N_INPUTS 1000
@@ -301,6 +301,22 @@ static void set_rng(int idx) {
   g_rng = (uint64_t)((uint64_t)idx * 0x9E3779B97F4A7C15ull ^ 0x243F6A8885A308D3ull);
   if (g_rng == 0) g_rng = 0x100000001b3ull;
 }
+static sigjmp_buf g_buf;
+static void on_trap(int sig, siginfo_t *info, void *ctx) {
+  (void)sig; (void)info; (void)ctx;
+  siglongjmp(g_buf, 1);
+}
+static void install_trap_handlers(void) {
+  struct sigaction sa = {0};
+  sa.sa_sigaction = on_trap;
+  sa.sa_flags = SA_SIGINFO;
+  sigemptyset(&sa.sa_mask);
+  sigaction(SIGSEGV, &sa, NULL);
+  sigaction(SIGBUS, &sa, NULL);
+  sigaction(SIGFPE, &sa, NULL);
+  sigaction(SIGILL, &sa, NULL);
+  sigaction(SIGABRT, &sa, NULL);
+}
 static void trap_line(int idx, int fn_i, int side) {
   printf("TRAP %d %d %d trap\n", idx, fn_i, side);
   fflush(stdout);
@@ -311,6 +327,7 @@ static void trap_line(int idx, int fn_i, int side) {
 
 fn main_loop() -> String {
     r#"int main(void) {
+  install_trap_handlers();
   for (int idx = 0; idx < N_INPUTS; idx++) {
     for (int fn_i = 0; fn_i < (int)(sizeof(serialize_inputs)/sizeof(serialize_inputs[0])); fn_i++) {
       char inbuf[1024];
@@ -318,17 +335,15 @@ fn main_loop() -> String {
       printf("INFO %d %d %s\n", idx, fn_i, inbuf);
       fflush(stdout);
       for (int side = 0; side < 2; side++) {
-        pid_t child = fork();
-        if (child == 0) {
-          char out[4096];
+        char out[4096];
+        if (setjmp(g_buf) == 0) {
           drive_fn[fn_i](idx, side, out, sizeof(out));
+          out[sizeof(out)-1] = 0;
           printf("RES %d %d %d %s\n", idx, fn_i, side, out);
           fflush(stdout);
-          _exit(0);
-        }
-        int status; waitpid(child, &status, 0);
-        if (WIFSIGNALED(status)) {
-          trap_line(idx, fn_i, side);
+        } else {
+          printf("TRAP %d %d %d trap\n", idx, fn_i, side);
+          fflush(stdout);
         }
       }
     }
