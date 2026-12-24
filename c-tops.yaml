@@ -36,8 +36,8 @@ mutation:
   # Each explained survivor: { file, line, mutator, reason, expires }. Equivalent
   # mutants change no observable behaviour; the others name the path no test reaches.
   acks:
-    - { file: examples/bytebuf.c, line: 16, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: at needed == cap a same-size realloc changes nothing observable" }
-    - { file: examples/bytebuf.c, line: 18, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: one extra doubling; capacity is not observable through the datum" }
+    - { file: examples/bytebuf.c, line: 22, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: at needed == cap a same-size realloc changes nothing observable" }
+    - { file: examples/bytebuf.c, line: 24, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: one extra doubling; capacity is not observable through the datum" }
     - { file: examples/gate.c, line: 22, mutator: ARITHMETIC_BASE, expires: "2027-03-01", reason: "equivalent at test scale: tenant skew of a few ns moves no whole-second refill" }
     - { file: examples/gate.c, line: 32, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: both branches give GATE_MAX_TENANTS at equality" }
     - { file: examples/ratelimit.c, line: 20, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "equivalent: secs == 0 refills by 0 and advances last by 0 (proved: law_take_spends_one)" }

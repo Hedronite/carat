@@ -5,6 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Capacity constant, shrinkable under spec builds via -DCARAT_SPEC_SMALL_CAP=N.
+ * Default is byte-identical to the original 64. */
+#ifndef CARAT_SPEC_SMALL_CAP
+#define CARAT_SPEC_SMALL_CAP 64
+#endif
+
 void bytebuf_free(bytebuf *b) {
   free(b->_data);
   *b = (bytebuf){0};
@@ -14,7 +20,7 @@ bytebuf_error bytebuf_reserve(bytebuf *b, size_t additional) {
   size_t needed = 0;
   if (ckd_add(&needed, b->_len, additional)) return BYTEBUF_OVERFLOW;
   if (needed <= b->_cap) return BYTEBUF_OK;
-  size_t cap = b->_cap ? b->_cap : 64;
+  size_t cap = b->_cap ? b->_cap : CARAT_SPEC_SMALL_CAP;
   while (cap < needed)
     if (ckd_mul(&cap, cap, (size_t)2)) cap = needed;
   void *tmp = realloc(b->_data, cap); /* never p = realloc(p, n): C-POIRE CC-05 */

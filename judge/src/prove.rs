@@ -1154,6 +1154,22 @@ fn spec_check(p: &Program, all_facts: &[FactsDoc], mutant: &MutantInput) -> Valu
         }
     }
 
+    // Stage 2: concrete differential pre-pass. If Stage 2 convicts the
+    // mutant (gap), short-circuit before CBMC Stage 3.
+    let stage2 = crate::spec_diff::stage2_check(p, all_facts, mutant);
+    if stage2.get("verdict").and_then(|v| v.as_str()) == Some("gap") {
+        if let Some(w) = stage2.get("witness").cloned() {
+            obj.insert("witness".into(), w);
+        }
+        obj.insert("verdict".into(), Value::String("gap".into()));
+        obj.insert("stage2".into(), Value::String("gap".into()));
+        if let Some(ref h) = hit {
+            obj.insert("mutated".into(), Value::String(h.clone()));
+        }
+        obj.insert("seconds".into(), serde_json::json!(secs()));
+        return out;
+    }
+
     let names: Vec<&str> = pub_all.iter().map(|f| f.name.as_str()).collect();
     let ren = |pre: &str| -> String {
         names
