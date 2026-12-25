@@ -4,6 +4,7 @@ mod config;
 mod datum;
 mod emit_rust;
 mod facts;
+mod grader;
 mod program;
 mod prove;
 mod spec_diff;
@@ -52,14 +53,27 @@ fn run(cmd: &str, args: &[String], json_flag: bool) -> Result<i32, String> {
             }
             prove::run_spec(&rest[0])
         }
-        _ => Err("usage: carat check|bounds|datum|prove|spec|emit-rust".to_string()),
+        "grade" => {
+            let (opts, rest) = config::activate("grade", args)?;
+            grader::run_grade(&opts, &rest)
+        }
+        "daemon" => {
+            let (opts, rest) = config::activate("daemon", args)?;
+            if !rest.is_empty() {
+                return Err(
+                    "usage: carat daemon [--datum-root <dir>] [--socket <unix_path>]".to_string(),
+                );
+            }
+            grader::run_daemon(&opts)
+        }
+        _ => Err("usage: carat check|bounds|datum|prove|spec|emit-rust|grade|daemon".to_string()),
     }
 }
 
 fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.is_empty() {
-        eprintln!("usage: carat check|bounds|datum|prove|spec|emit-rust");
+        eprintln!("usage: carat check|bounds|datum|prove|spec|emit-rust|grade|daemon");
         std::process::exit(2);
     }
     let cmd = raw[0].clone();
