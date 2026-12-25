@@ -2,17 +2,18 @@
 //!
 //! For each mutant, compiles orig + mut into ONE native harness binary
 //! (clang, -fsanitize=address,undefined -fsanitize-trap=all; traps are
-//! observables), runs ~1,000 deterministic inputs (13 boundary values +
-//! seeded PRNG over the module's generator inputs), and reports the FIRST
-//! mismatching input as a gap with a concrete minimal witness
-//! ({ inputs, orig, mut, trap_class }). No mismatch => fall through to
-//! Stage 3 (CBMC). Trap-equivalence is first-class: a mutant that traps
-//! where orig succeeds (or vice versa) is a gap, never equivalent.
+//! observables), runs ~1,000 deterministic inputs (boundary values +
+//! seeded PRNG), and reports the FIRST mismatching input as a gap with a
+//! concrete minimal witness ({ inputs, orig, mut, trap_class }). No mismatch
+//! => fall through to Stage 3 (CBMC). Trap-equivalence is first-class: a
+//! mutant that traps where orig succeeds (or vice versa) is a difference,
+//! never equivalent.
 //!
 //! Harness is native clang only; wasm32-wasi stays parity-only.
 //!
-//! G1 scope: modules with a CARAT_GENERATOR (arena, bytebuf). All other
-//! modules fall through to Stage 3 (CBMC) unchanged.
+//! G2 scope: arena, bytebuf (including bytebuf_join), and histo
+//! (histo_bytes, histo_digest; no CARAT_GENERATOR, linked with -DCARAT_PURE
+//! and src/carat_task.c). All other modules fall through to Stage 3 (CBMC).
 
 use crate::config::CaratConfig;
 use crate::facts::FactsDoc;
@@ -24,7 +25,10 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
+
+static DIFF_SEQ: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum FnKind {
@@ -33,8 +37,11 @@ enum FnKind {
     ArenaReset,
     BytebufReserve,
     BytebufAppend,
+    BytebufJoin,
     BytebufFree,
     BytebufView,
+    HistoBytes,
+    HistoDigest,
 }
 
 fn kind_of_fn(name: &str) -> Option<FnKind> {
@@ -44,23 +51,37 @@ fn kind_of_fn(name: &str) -> Option<FnKind> {
         "arena_reset" => Some(FnKind::ArenaReset),
         "bytebuf_reserve" => Some(FnKind::BytebufReserve),
         "bytebuf_append" => Some(FnKind::BytebufAppend),
+        "bytebuf_join" => Some(FnKind::BytebufJoin),
         "bytebuf_free" => Some(FnKind::BytebufFree),
         "bytebuf_view" => Some(FnKind::BytebufView),
+        "histo_bytes" => Some(FnKind::HistoBytes),
+        "histo_digest" => Some(FnKind::HistoDigest),
         _ => None,
     }
 }
 
 fn strip_const(s: &str) -> String {
-    s.replace("const", "").split_whitespace().collect::<Vec<_>>().join(" ")
+    s.replace("const", "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn owned_types(m: &Module) -> HashSet<String> {
     let mut owned = HashSet::new();
     let hdr = m.header.as_deref().unwrap_or("");
     for r in &m.facts.records {
-        if r.decl_file != hdr { continue; }
-        if let Some(ref n) = r.name { owned.insert(n.clone()); }
-        if let Some(ref tns) = r.typedef_names { for t in tns { owned.insert(t.clone()); } }
+        if r.decl_file != hdr {
+            continue;
+        }
+        if let Some(ref n) = r.name {
+            owned.insert(n.clone());
+        }
+        if let Some(ref tns) = r.typedef_names {
+            for t in tns {
+                owned.insert(t.clone());
+            }
+        }
     }
     owned
 }
@@ -68,7 +89,9 @@ fn owned_types(m: &Module) -> HashSet<String> {
 fn is_owned_type(t: &str, owned: &HashSet<String>) -> bool {
     let s = strip_const(t);
     let trimmed = s.trim();
-    if owned.contains(trimmed) { return true; }
+    if owned.contains(trimmed) {
+        return true;
+    }
     if trimmed.ends_with('*') {
         let inner = strip_const(trimmed[..trimmed.len() - 1].trim());
         return owned.contains(inner.trim());
@@ -78,34 +101,98 @@ fn is_owned_type(t: &str, owned: &HashSet<String>) -> bool {
 
 fn is_scalar(t: &str) -> bool {
     let s = strip_const(t);
-    matches!(s.trim(),
-        "bool" | "int" | "unsigned int" | "int32_t" | "int64_t" | "uint8_t" | "uint16_t" | "uint32_t" | "uint64_t"
-            | "size_t" | "ptrdiff_t" | "long" | "long long" | "unsigned long" | "unsigned long long" | "unsigned" | "unsigned short"
-            | "sint32_t" | "sint64_t" | "carat_instant" | "carat_duration" | "void"
-            | "const uint8_t" | "uint8_t const"
+    matches!(
+        s.trim(),
+        "bool"
+            | "int"
+            | "unsigned int"
+            | "int32_t"
+            | "int64_t"
+            | "uint8_t"
+            | "uint16_t"
+            | "uint32_t"
+            | "uint64_t"
+            | "size_t"
+            | "ptrdiff_t"
+            | "long"
+            | "long long"
+            | "unsigned long"
+            | "unsigned long long"
+            | "unsigned"
+            | "unsigned short"
+            | "sint32_t"
+            | "sint64_t"
+            | "carat_instant"
+            | "carat_duration"
+            | "void"
+            | "const uint8_t"
+            | "uint8_t const"
     )
 }
 
+#[derive(Clone, Debug, PartialEq)]
 struct SupportedFn {
     name: String,
+    kind: FnKind,
+}
+
+fn generator_kind(m: &Module) -> &'static str {
+    let gen = m
+        .facts
+        .claims
+        .generators
+        .first()
+        .map(|g| g.name.as_str())
+        .unwrap_or("");
+    match gen {
+        "arena_generate" => "arena",
+        "bytebuf_generate" => "bytebuf",
+        _ => "",
+    }
+}
+
+fn is_u64_array_or_ptr(t_trim: &str) -> bool {
+    if let Some(rest) = t_trim.strip_suffix('*') {
+        let inner = strip_const(rest.trim());
+        return matches!(inner.trim(), "uint64_t" | "unsigned long long");
+    }
+    if let Some(idx) = t_trim.find('[') {
+        let inner = strip_const(t_trim[..idx].trim());
+        return matches!(inner.trim(), "uint64_t" | "unsigned long long");
+    }
+    false
 }
 
 fn supported_fns(m: &Module, mutant_line: u64) -> Vec<SupportedFn> {
     let owned = owned_types(m);
+    let gk = generator_kind(m);
     // hit fn = the function whose body_range contains the mutant line
-    let hit = m.facts.functions.iter().find(|fn_| {
-        fn_.body_range
-            .as_ref()
-            .map(|br| br.file == m.file && br.start_line <= mutant_line && mutant_line <= br.end_line)
-            .unwrap_or(false)
-    }).map(|fn_| fn_.name.clone());
+    let hit = m
+        .facts
+        .functions
+        .iter()
+        .find(|fn_| {
+            fn_.body_range
+                .as_ref()
+                .map(|br| {
+                    br.file == m.file && br.start_line <= mutant_line && mutant_line <= br.end_line
+                })
+                .unwrap_or(false)
+        })
+        .map(|fn_| fn_.name.clone());
 
     fn reaches(fns_here: &[Fn], from: &Fn, hit: &str, seen: &mut HashSet<String>) -> bool {
-        if from.name == hit { return true; }
-        if !seen.insert(from.name.clone()) { return false; }
+        if from.name == hit {
+            return true;
+        }
+        if !seen.insert(from.name.clone()) {
+            return false;
+        }
         for c in from.calls.iter().chain(from.refs.iter()) {
             if let Some(g) = fns_here.iter().find(|x| x.name == *c) {
-                if reaches(fns_here, g, hit, seen) { return true; }
+                if reaches(fns_here, g, hit, seen) {
+                    return true;
+                }
             }
         }
         false
@@ -118,21 +205,46 @@ fn supported_fns(m: &Module, mutant_line: u64) -> Vec<SupportedFn> {
         .filter(|d| d.file == m.header.as_deref().unwrap_or(""))
         .map(|d| d.name.as_str())
         .collect();
-    let pub_fns: Vec<&Fn> = m.fns.iter().filter(|f| !f.internal && hdr_decls.contains(f.name.as_str())).collect();
+    let pub_fns: Vec<&Fn> = m
+        .fns
+        .iter()
+        .filter(|f| !f.internal && hdr_decls.contains(f.name.as_str()))
+        .collect();
     let mut pub_fns_vec: Vec<&Fn> = Vec::new();
     match hit {
         Some(ref h) => {
             for f in &pub_fns {
-                if reaches(&m.fns, f, h, &mut HashSet::new()) { pub_fns_vec.push(f); }
+                if reaches(&m.fns, f, h, &mut HashSet::new()) {
+                    pub_fns_vec.push(f);
+                }
             }
             pub_fns_vec.sort_by_key(|f| if f.name == *h { 0 } else { 1 });
         }
-        None => { pub_fns_vec = pub_fns; }
+        None => {
+            pub_fns_vec = pub_fns;
+        }
     }
 
     let mut out = Vec::new();
     for f in &pub_fns_vec {
-        let Some(kind) = kind_of_fn(&f.name) else { continue };
+        let Some(kind) = kind_of_fn(&f.name) else {
+            continue;
+        };
+        match kind {
+            FnKind::ArenaAlloc | FnKind::ArenaAllocArray | FnKind::ArenaReset if gk != "arena" => {
+                continue;
+            }
+            FnKind::BytebufReserve
+            | FnKind::BytebufAppend
+            | FnKind::BytebufJoin
+            | FnKind::BytebufFree
+            | FnKind::BytebufView
+                if gk != "bytebuf" =>
+            {
+                continue;
+            }
+            _ => {}
+        }
         let params = fn_params_from_facts(&m.facts, &f.name);
         let mut shapes = Vec::new();
         let mut ok = true;
@@ -143,13 +255,22 @@ fn supported_fns(m: &Module, mutant_line: u64) -> Vec<SupportedFn> {
                 shapes.push("owned".to_string());
                 continue;
             }
+            if is_u64_array_or_ptr(t_trim) {
+                shapes.push("u64ptr".to_string());
+                continue;
+            }
             if t_trim.ends_with('*') {
                 let inner = strip_const(t_trim[..t_trim.len() - 1].trim());
                 if inner == "uint8_t" || inner == "unsigned char" || inner == "char" {
                     shapes.push("byteptr".to_string());
                     continue;
                 }
-                ok = false; break;
+                if inner == "str8" {
+                    shapes.push("sliceptr".to_string());
+                    continue;
+                }
+                ok = false;
+                break;
             }
             if is_scalar(t_trim) {
                 shapes.push("scalar".to_string());
@@ -159,51 +280,105 @@ fn supported_fns(m: &Module, mutant_line: u64) -> Vec<SupportedFn> {
                 shapes.push("slice".to_string());
                 continue;
             }
-            ok = false; break;
+            ok = false;
+            break;
         }
-        if !ok { continue; }
+        if !ok {
+            continue;
+        }
         match kind {
             FnKind::ArenaAlloc => {
-                if params.len() != 3 || shapes[0] != "owned" || shapes[1] != "scalar" || shapes[2] != "scalar" { continue; }
+                if params.len() != 3
+                    || shapes[0] != "owned"
+                    || shapes[1] != "scalar"
+                    || shapes[2] != "scalar"
+                {
+                    continue;
+                }
             }
             FnKind::ArenaAllocArray => {
-                if params.len() != 4 || shapes[0] != "owned" || shapes[1] != "scalar" || shapes[2] != "scalar" || shapes[3] != "scalar" { continue; }
+                if params.len() != 4
+                    || shapes[0] != "owned"
+                    || shapes[1] != "scalar"
+                    || shapes[2] != "scalar"
+                    || shapes[3] != "scalar"
+                {
+                    continue;
+                }
             }
             FnKind::ArenaReset => {
-                if params.len() != 1 || shapes[0] != "owned" { continue; }
+                if params.len() != 1 || shapes[0] != "owned" {
+                    continue;
+                }
             }
             FnKind::BytebufReserve => {
-                if params.len() != 2 || shapes[0] != "owned" || shapes[1] != "scalar" { continue; }
+                if params.len() != 2 || shapes[0] != "owned" || shapes[1] != "scalar" {
+                    continue;
+                }
             }
             FnKind::BytebufAppend => {
-                if params.len() != 2 || shapes[0] != "owned" || shapes[1] != "slice" { continue; }
+                if params.len() != 2 || shapes[0] != "owned" || shapes[1] != "slice" {
+                    continue;
+                }
+            }
+            FnKind::BytebufJoin => {
+                if params.len() != 4
+                    || shapes[0] != "owned"
+                    || shapes[1] != "sliceptr"
+                    || shapes[2] != "scalar"
+                    || shapes[3] != "slice"
+                {
+                    continue;
+                }
             }
             FnKind::BytebufFree | FnKind::BytebufView => {
-                if params.len() != 1 || shapes[0] != "owned" { continue; }
+                if params.len() != 1 || shapes[0] != "owned" {
+                    continue;
+                }
+            }
+            FnKind::HistoBytes => {
+                if params.len() != 3
+                    || shapes[0] != "byteptr"
+                    || shapes[1] != "scalar"
+                    || shapes[2] != "u64ptr"
+                {
+                    continue;
+                }
+            }
+            FnKind::HistoDigest => {
+                if params.len() != 1 || shapes[0] != "u64ptr" {
+                    continue;
+                }
             }
         }
-        out.push(SupportedFn { name: f.name.clone() });
+        out.push(SupportedFn {
+            name: f.name.clone(),
+            kind,
+        });
     }
     out
 }
 
-fn generator_kind(m: &Module) -> &'static str {
-    let gen = m.facts.claims.generators.first().map(|g| g.name.as_str()).unwrap_or("");
-    match gen {
-        "arena_generate" => "arena",
-        "bytebuf_generate" => "bytebuf",
-        _ => "",
-    }
-}
-
 /// Emit the harness C source (shared helpers + per-fn C + dispatch + main loop).
-fn harness_source(m: &Module, fns: &[SupportedFn], has_arena: bool, has_bytebuf: bool) -> String {
+fn harness_source(
+    m: &Module,
+    fns: &[SupportedFn],
+    has_arena: bool,
+    has_bytebuf: bool,
+    has_histo: bool,
+) -> String {
     let mut s = String::new();
+    let gen_name = m.facts.claims.generators.first().map(|g| g.name.as_str());
     // 1. rename block (same shape as spec_check's ren())
-    let mut names: Vec<String> = m.fns.iter().filter(|f| !f.internal).map(|f| f.name.clone()).collect();
-    if let Some(g) = m.facts.claims.generators.first() {
-        if !names.contains(&g.name) {
-            names.push(g.name.clone());
+    let mut names: Vec<String> = m
+        .fns
+        .iter()
+        .filter(|f| !f.internal)
+        .map(|f| f.name.clone())
+        .collect();
+    if let Some(g) = gen_name {
+        if !names.iter().any(|n| n == g) {
+            names.push(g.to_string());
         }
     }
     names.sort_unstable();
@@ -220,18 +395,21 @@ fn harness_source(m: &Module, fns: &[SupportedFn], has_arena: bool, has_bytebuf:
     // 3. extern declarations for the mut side (same __typeof__ idiom as
     //    spec_check's equivalence harness)
     for n in &names {
-        if n == m.facts.claims.generators.first().map(|g| g.name.as_str()).unwrap_or("\x00") {
+        if gen_name == Some(n.as_str()) {
             continue; // generator is static inline in the header; not extern
         }
         s.push_str(&format!("extern __typeof__(orig_{}) mut_{};\n", n, n));
     }
-    // 4. helpers
+    // 4. helpers + drivers
     s.push_str(include_helpers().as_str());
     if has_arena {
         s.push_str(arena_drivers().as_str());
     }
     if has_bytebuf {
         s.push_str(bytebuf_drivers().as_str());
+    }
+    if has_histo {
+        s.push_str(histo_drivers().as_str());
     }
     // dispatch tables + main loop
     s.push_str("static void (*serialize_inputs[])(int, char *, size_t) = {\n");
@@ -277,10 +455,6 @@ static uint64_t pick_small(int idx) {
   uint64_t v = idx < 13 ? BOUND[idx] : rng();
   return (v > 8) ? 8 : v;
 }
-static uint64_t pick_scalar(int idx, uint64_t mod) {
-  uint64_t v = idx < 13 ? BOUND[idx] : rng();
-  return mod ? (v > mod ? v % mod : v) : v;
-}
 static size_t pick_len(int idx, size_t max) {
   uint64_t v = idx < 13 ? BOUND[idx] : rng();
   if (v > max) v = max;
@@ -302,9 +476,29 @@ static void set_rng(int idx) {
   if (g_rng == 0) g_rng = 0x100000001b3ull;
 }
 static sigjmp_buf g_buf;
+static volatile sig_atomic_t g_in_call = 0;
+static const char *sig_name(int sig) {
+  switch (sig) {
+    case SIGSEGV: return "SIGSEGV";
+    case SIGBUS:  return "SIGBUS";
+    case SIGFPE:  return "SIGFPE";
+    case SIGILL:  return "SIGILL";
+    case SIGABRT: return "SIGABRT";
+    case SIGTRAP: return "SIGTRAP";
+    case SIGALRM: return "SIGALRM";
+    default:      return "SIGUNKNOWN";
+  }
+}
 static void on_trap(int sig, siginfo_t *info, void *ctx) {
-  (void)sig; (void)info; (void)ctx;
-  siglongjmp(g_buf, 1);
+  (void)info; (void)ctx;
+  alarm(0);
+  if (!g_in_call) {
+    signal(sig, SIG_DFL);
+    raise(sig);
+    _exit(128 + sig);
+  }
+  g_in_call = 0;
+  siglongjmp(g_buf, sig ? sig : 1);
 }
 static void install_trap_handlers(void) {
   struct sigaction sa = {0};
@@ -316,10 +510,8 @@ static void install_trap_handlers(void) {
   sigaction(SIGFPE, &sa, NULL);
   sigaction(SIGILL, &sa, NULL);
   sigaction(SIGABRT, &sa, NULL);
-}
-static void trap_line(int idx, int fn_i, int side) {
-  printf("TRAP %d %d %d trap\n", idx, fn_i, side);
-  fflush(stdout);
+  sigaction(SIGTRAP, &sa, NULL);
+  sigaction(SIGALRM, &sa, NULL);
 }
 "#
     .to_string()
@@ -335,14 +527,21 @@ fn main_loop() -> String {
       printf("INFO %d %d %s\n", idx, fn_i, inbuf);
       fflush(stdout);
       for (int side = 0; side < 2; side++) {
-        char out[4096];
-        if (setjmp(g_buf) == 0) {
+        char out[8192];
+        int caught_sig = sigsetjmp(g_buf, 1);
+        if (caught_sig == 0) {
+          g_in_call = 1;
+          alarm(2);
           drive_fn[fn_i](idx, side, out, sizeof(out));
+          alarm(0);
+          g_in_call = 0;
           out[sizeof(out)-1] = 0;
           printf("RES %d %d %d %s\n", idx, fn_i, side, out);
           fflush(stdout);
         } else {
-          printf("TRAP %d %d %d trap\n", idx, fn_i, side);
+          alarm(0);
+          g_in_call = 0;
+          printf("TRAP %d %d %d %s\n", idx, fn_i, side, sig_name(caught_sig));
           fflush(stdout);
         }
       }
@@ -374,8 +573,7 @@ static void drive_arena_alloc(int idx, int side, char *out, size_t sz) {
   uint64_t fn_align = pow2(pick_small(idx));
   uint8_t storage[256] = {0};
   arena a;
-  if (side == 0) orig_arena_generate(&a, storage, 256u, gen_size, gen_align);
-  else orig_arena_generate(&a, storage, 256u, gen_size, gen_align);
+  orig_arena_generate(&a, storage, 256u, gen_size, gen_align);
   void *p = (side == 0) ? orig_arena_alloc(&a, (size_t)fn_size, (size_t)fn_align)
                         : mut_arena_alloc(&a, (size_t)fn_size, (size_t)fn_align);
   int non_null = p != NULL;
@@ -405,8 +603,7 @@ static void drive_arena_alloc_array(int idx, int side, char *out, size_t sz) {
   uint64_t align = pow2(pick_small(idx));
   uint8_t storage[256] = {0};
   arena a;
-  if (side == 0) orig_arena_generate(&a, storage, 256u, gen_size, gen_align);
-  else orig_arena_generate(&a, storage, 256u, gen_size, gen_align);
+  orig_arena_generate(&a, storage, 256u, gen_size, gen_align);
   void *p = (side == 0) ? orig_arena_alloc_array(&a, (size_t)count, (size_t)elem_size, (size_t)align)
                         : mut_arena_alloc_array(&a, (size_t)count, (size_t)elem_size, (size_t)align);
   int non_null = p != NULL;
@@ -428,12 +625,11 @@ static void drive_arena_reset(int idx, int side, char *out, size_t sz) {
   uint64_t gen_align = pow2(pick_small(idx));
   uint8_t storage[256] = {0};
   arena a;
-  if (side == 0) orig_arena_generate(&a, storage, 256u, gen_size, gen_align);
-  else orig_arena_generate(&a, storage, 256u, gen_size, gen_align);
+  orig_arena_generate(&a, storage, 256u, gen_size, gen_align);
   (side == 0) ? (void)orig_arena_reset(&a) : (void)mut_arena_reset(&a);
   size_t used = (side == 0) ? orig_arena_used(&a) : mut_arena_used(&a);
   size_t cap = (side == 0) ? orig_arena_cap(&a) : mut_arena_cap(&a);
-  snprintf(out, sz, "{\"ret\":\\\"void\\\",\"obs\":{\"used\":%zu,\"cap\":%zu}}", used, cap);
+  snprintf(out, sz, "{\"ret\":\"void\",\"obs\":{\"used\":%zu,\"cap\":%zu}}", used, cap);
   out[sz-1] = 0;
 }
 "#
@@ -451,7 +647,7 @@ fn bytebuf_drivers() -> String {
   int len = (int)snprintf(buf, sizeof(buf), "{\"gen_len\":%zu,\"gen_bytes\":[", gen_len);
   for (size_t i = 0; i < gen_len; i++)
     len += (int)snprintf(buf + len, sizeof(buf) - (size_t)len, "%s%u", i == 0 ? "" : ",", (unsigned)bytes[i]);
-  len += (int)snprintf(buf + len, sizeof(buf) - (size_t)len, "],\"additional\":%llu}", (unsigned long long)additional);
+  snprintf(buf + len, sizeof(buf) - (size_t)len, "],\"additional\":%llu}", (unsigned long long)additional);
   snprintf(out, sz, "%s", buf);
   out[sz-1] = 0;
 }
@@ -462,12 +658,12 @@ static void drive_bytebuf_reserve(int idx, int side, char *out, size_t sz) {
   fill_bytes(bytes, gen_len);
   uint64_t additional = pick_small(idx);
   bytebuf b;
-  if (side == 0) orig_bytebuf_generate(&b, bytes, gen_len);
-  else orig_bytebuf_generate(&b, bytes, gen_len);
+  orig_bytebuf_generate(&b, bytes, gen_len);
   bytebuf_error e = (side == 0) ? orig_bytebuf_reserve(&b, (size_t)additional)
                                 : mut_bytebuf_reserve(&b, (size_t)additional);
   str8 v = (side == 0) ? orig_bytebuf_view(&b) : mut_bytebuf_view(&b);
   snprintf(out, sz, "{\"ret\":%d,\"obs\":{\"view_len\":%zu}}", (int)e, v.len);
+  orig_bytebuf_free(&b);
   out[sz-1] = 0;
 }
 static void serialize_inputs_bytebuf_append(int idx, char *out, size_t sz) {
@@ -485,7 +681,7 @@ static void serialize_inputs_bytebuf_append(int idx, char *out, size_t sz) {
   len += (int)snprintf(buf + len, sizeof(buf) - (size_t)len, "],\"s_len\":%zu,\"s_bytes\":[", s_len);
   for (size_t i = 0; i < s_len; i++)
     len += (int)snprintf(buf + len, sizeof(buf) - (size_t)len, "%s%u", i == 0 ? "" : ",", (unsigned)s_bytes[i]);
-  len += (int)snprintf(buf + len, sizeof(buf) - (size_t)len, "]}");
+  snprintf(buf + len, sizeof(buf) - (size_t)len, "]}");
   snprintf(out, sz, "%s", buf);
   out[sz-1] = 0;
 }
@@ -498,13 +694,127 @@ static void drive_bytebuf_append(int idx, int side, char *out, size_t sz) {
   uint8_t s_bytes[8] = {0};
   fill_bytes(s_bytes, s_len);
   bytebuf b;
-  if (side == 0) orig_bytebuf_generate(&b, gen_bytes, gen_len);
-  else orig_bytebuf_generate(&b, gen_bytes, gen_len);
+  orig_bytebuf_generate(&b, gen_bytes, gen_len);
   str8 s = {.data = s_bytes, .len = s_len};
   bytebuf_error e = (side == 0) ? orig_bytebuf_append(&b, s) : mut_bytebuf_append(&b, s);
   str8 v = (side == 0) ? orig_bytebuf_view(&b) : mut_bytebuf_view(&b);
   snprintf(out, sz, "{\"ret\":%d,\"obs\":{\"view_len\":%zu}}", (int)e, v.len);
+  orig_bytebuf_free(&b);
   out[sz-1] = 0;
+}
+typedef struct {
+  size_t gen_len;
+  uint8_t gen_bytes[8];
+  size_t n;
+  size_t part_len[4];
+  uint8_t part_bytes[4][8];
+  size_t sep_len;
+  uint8_t sep_bytes[8];
+} join_case;
+static void gen_bytebuf_join(int idx, join_case *c) {
+  memset(c, 0, sizeof(*c));
+  set_rng(idx);
+  if (idx < 5) {
+    /* Explicit n = 0, 1, 2, 3, 4 with non-empty parts and sep. */
+    c->gen_len = (idx % 2 == 0) ? 0 : 2;
+    fill_bytes(c->gen_bytes, c->gen_len);
+    c->n = (size_t)idx;
+    c->sep_len = 1;
+    c->sep_bytes[0] = (uint8_t)',';
+    for (size_t i = 0; i < c->n; i++) {
+      c->part_len[i] = (i % 2) + 1;
+      fill_bytes(c->part_bytes[i], c->part_len[i]);
+    }
+  } else if (idx == 5) {
+    c->gen_len = 3; fill_bytes(c->gen_bytes, c->gen_len);
+    c->n = 2; c->sep_len = 0;
+    c->part_len[0] = 2; fill_bytes(c->part_bytes[0], 2);
+    c->part_len[1] = 3; fill_bytes(c->part_bytes[1], 3);
+  } else if (idx == 6) {
+    c->gen_len = 0;
+    c->n = 3; c->sep_len = 2; fill_bytes(c->sep_bytes, 2);
+    c->part_len[0] = 0;
+    c->part_len[1] = 2; fill_bytes(c->part_bytes[1], 2);
+    c->part_len[2] = 0;
+  } else if (idx == 7) {
+    c->gen_len = 4; fill_bytes(c->gen_bytes, 4);
+    c->n = 4; c->sep_len = 0;
+    for (size_t i = 0; i < 4; i++) { c->part_len[i] = 0; }
+  } else if (idx == 8) {
+    c->gen_len = 0;
+    c->n = 1; c->sep_len = 3; fill_bytes(c->sep_bytes, 3);
+    c->part_len[0] = 0;
+  } else {
+    c->gen_len = (rng() % 3 == 0) ? 0 : (size_t)(rng() % 9);
+    fill_bytes(c->gen_bytes, c->gen_len);
+    c->n = (size_t)(rng() % 5);
+    c->sep_len = (rng() % 4 == 0) ? 0 : (size_t)(rng() % 9);
+    fill_bytes(c->sep_bytes, c->sep_len);
+    for (size_t i = 0; i < c->n; i++) {
+      c->part_len[i] = (rng() % 4 == 0) ? 0 : (size_t)(rng() % 9);
+      fill_bytes(c->part_bytes[i], c->part_len[i]);
+    }
+  }
+}
+static void serialize_inputs_bytebuf_join(int idx, char *out, size_t sz) {
+  join_case c;
+  gen_bytebuf_join(idx, &c);
+  size_t pos = 0;
+  int w = snprintf(out + pos, sz - pos, "{\"gen_len\":%zu,\"n\":%zu,\"sep_len\":%zu,\"sep\":[",
+                   c.gen_len, c.n, c.sep_len);
+  if (w > 0 && (size_t)w < sz - pos) pos += (size_t)w;
+  for (size_t i = 0; i < c.sep_len && pos + 8 < sz; i++) {
+    w = snprintf(out + pos, sz - pos, "%s%u", i == 0 ? "" : ",", (unsigned)c.sep_bytes[i]);
+    if (w > 0 && (size_t)w < sz - pos) pos += (size_t)w;
+  }
+  w = snprintf(out + pos, sz - pos, "],\"parts\":[");
+  if (w > 0 && (size_t)w < sz - pos) pos += (size_t)w;
+  for (size_t i = 0; i < c.n && pos + 16 < sz; i++) {
+    w = snprintf(out + pos, sz - pos, "%s[", i == 0 ? "" : ",");
+    if (w > 0 && (size_t)w < sz - pos) pos += (size_t)w;
+    for (size_t j = 0; j < c.part_len[i] && pos + 8 < sz; j++) {
+      w = snprintf(out + pos, sz - pos, "%s%u", j == 0 ? "" : ",", (unsigned)c.part_bytes[i][j]);
+      if (w > 0 && (size_t)w < sz - pos) pos += (size_t)w;
+    }
+    w = snprintf(out + pos, sz - pos, "]");
+    if (w > 0 && (size_t)w < sz - pos) pos += (size_t)w;
+  }
+  if (pos + 3 < sz) snprintf(out + pos, sz - pos, "]}");
+  out[sz-1] = 0;
+}
+static void drive_bytebuf_join(int idx, int side, char *out, size_t sz) {
+  join_case c;
+  gen_bytebuf_join(idx, &c);
+  uint8_t *sep_buf = c.sep_len ? (uint8_t *)malloc(c.sep_len) : NULL;
+  if (sep_buf) memcpy(sep_buf, c.sep_bytes, c.sep_len);
+  str8 sep = {.data = sep_buf, .len = c.sep_len};
+  str8 *parts = c.n ? (str8 *)calloc(c.n, sizeof(str8)) : NULL;
+  for (size_t i = 0; i < c.n; i++) {
+    uint8_t *pb = c.part_len[i] ? (uint8_t *)malloc(c.part_len[i]) : NULL;
+    if (pb) memcpy(pb, c.part_bytes[i], c.part_len[i]);
+    parts[i] = (str8){.data = pb, .len = c.part_len[i]};
+  }
+  bytebuf b;
+  orig_bytebuf_generate(&b, c.gen_bytes, c.gen_len);
+  bytebuf_error e = (side == 0) ? orig_bytebuf_join(&b, parts, c.n, sep)
+                                : mut_bytebuf_join(&b, parts, c.n, sep);
+  str8 v = (side == 0) ? orig_bytebuf_view(&b) : mut_bytebuf_view(&b);
+  size_t pos = 0;
+  int w = snprintf(out + pos, sz - pos, "{\"ret\":%d,\"obs\":{\"view_len\":%zu,\"data\":[", (int)e, v.len);
+  if (w > 0 && (size_t)w < sz - pos) pos += (size_t)w;
+  size_t nd = v.len < 64 ? v.len : 64;
+  if (v.data != NULL) {
+    for (size_t i = 0; i < nd && pos + 8 < sz; i++) {
+      w = snprintf(out + pos, sz - pos, "%s%u", i == 0 ? "" : ",", (unsigned)v.data[i]);
+      if (w > 0 && (size_t)w < sz - pos) pos += (size_t)w;
+    }
+  }
+  if (pos + 4 < sz) snprintf(out + pos, sz - pos, "]}}");
+  out[sz-1] = 0;
+  orig_bytebuf_free(&b);
+  for (size_t i = 0; i < c.n; i++) free((void *)parts[i].data);
+  free(parts);
+  free(sep_buf);
 }
 static void serialize_inputs_bytebuf_free(int idx, char *out, size_t sz) {
   set_rng(idx);
@@ -515,7 +825,7 @@ static void serialize_inputs_bytebuf_free(int idx, char *out, size_t sz) {
   int len = (int)snprintf(buf, sizeof(buf), "{\"gen_len\":%zu,\"gen_bytes\":[", gen_len);
   for (size_t i = 0; i < gen_len; i++)
     len += (int)snprintf(buf + len, sizeof(buf) - (size_t)len, "%s%u", i == 0 ? "" : ",", (unsigned)gen_bytes[i]);
-  len += (int)snprintf(buf + len, sizeof(buf) - (size_t)len, "]}");
+  snprintf(buf + len, sizeof(buf) - (size_t)len, "]}");
   snprintf(out, sz, "%s", buf);
   out[sz-1] = 0;
 }
@@ -525,10 +835,9 @@ static void drive_bytebuf_free(int idx, int side, char *out, size_t sz) {
   uint8_t gen_bytes[8] = {0};
   fill_bytes(gen_bytes, gen_len);
   bytebuf b;
-  if (side == 0) orig_bytebuf_generate(&b, gen_bytes, gen_len);
-  else orig_bytebuf_generate(&b, gen_bytes, gen_len);
+  orig_bytebuf_generate(&b, gen_bytes, gen_len);
   (side == 0) ? (void)orig_bytebuf_free(&b) : (void)mut_bytebuf_free(&b);
-  snprintf(out, sz, "{\"ret\":\\\"void\\\"}");
+  snprintf(out, sz, "{\"ret\":\"void\"}");
   out[sz-1] = 0;
 }
 static void serialize_inputs_bytebuf_view(int idx, char *out, size_t sz) {
@@ -540,8 +849,7 @@ static void drive_bytebuf_view(int idx, int side, char *out, size_t sz) {
   uint8_t gen_bytes[8] = {0};
   fill_bytes(gen_bytes, gen_len);
   bytebuf b;
-  if (side == 0) orig_bytebuf_generate(&b, gen_bytes, gen_len);
-  else orig_bytebuf_generate(&b, gen_bytes, gen_len);
+  orig_bytebuf_generate(&b, gen_bytes, gen_len);
   str8 v = (side == 0) ? orig_bytebuf_view(&b) : mut_bytebuf_view(&b);
   char data_json[128];
   size_t d = 0;
@@ -553,8 +861,107 @@ static void drive_bytebuf_view(int idx, int side, char *out, size_t sz) {
     d = strlen(data_json);
   }
   snprintf(data_json + d, sizeof(data_json) - d, "]");
-  snprintf(out, sz, "{\"ret\":\\\"void\\\",\"obs\":{\"view_len\":%zu,\"data\":%s}}", v.len, data_json);
+  snprintf(out, sz, "{\"ret\":\"void\",\"obs\":{\"view_len\":%zu,\"data\":%s}}", v.len, data_json);
+  orig_bytebuf_free(&b);
   out[sz-1] = 0;
+}
+"#
+    .to_string()
+}
+
+fn histo_drivers() -> String {
+    r#"static const size_t HISTO_LENS[] = {0, 1, 2, 7, 8, 9, 15, 16, 17, 63, 64, 65, 255, 256, 300};
+static uint64_t fnv1a_buckets(const uint64_t *h, size_t count) {
+  uint64_t d = UINT64_C(14695981039346656037);
+  for (size_t b = 0; b < count; b++) {
+    uint64_t v = h[b];
+    for (int i = 0; i < 8; i++) {
+      d ^= (v >> (8 * i)) & 0xFFu;
+      d *= UINT64_C(1099511628211);
+    }
+  }
+  return d;
+}
+static void gen_histo_bytes(int idx, size_t *n_out, uint8_t *data_out) {
+  set_rng(idx);
+  size_t n = (idx < 15) ? HISTO_LENS[idx] : (size_t)(rng() % 301);
+  *n_out = n;
+  fill_bytes(data_out, n);
+}
+static void serialize_inputs_histo_bytes(int idx, char *out, size_t sz) {
+  size_t n = 0;
+  uint8_t data[300] = {0};
+  gen_histo_bytes(idx, &n, data);
+  size_t pos = 0;
+  int w = snprintf(out + pos, sz - pos, "{\"n\":%zu,\"sample\":[", n);
+  if (w > 0 && (size_t)w < sz - pos) pos += (size_t)w;
+  size_t ns = n < 16 ? n : 16;
+  for (size_t i = 0; i < ns && pos + 8 < sz; i++) {
+    w = snprintf(out + pos, sz - pos, "%s%u", i == 0 ? "" : ",", (unsigned)data[i]);
+    if (w > 0 && (size_t)w < sz - pos) pos += (size_t)w;
+  }
+  if (pos + 3 < sz) snprintf(out + pos, sz - pos, "]}");
+  out[sz-1] = 0;
+}
+static void drive_histo_bytes(int idx, int side, char *out, size_t sz) {
+  size_t n = 0;
+  uint8_t raw[300] = {0};
+  gen_histo_bytes(idx, &n, raw);
+  uint8_t *data = n ? (uint8_t *)malloc(n) : NULL;
+  if (data) memcpy(data, raw, n);
+  uint64_t *buckets = (uint64_t *)calloc(256, sizeof(uint64_t));
+  if (side == 0) orig_histo_bytes(data, n, buckets);
+  else mut_histo_bytes(data, n, buckets);
+  uint64_t digest = fnv1a_buckets(buckets, 256);
+  uint64_t total = 0;
+  size_t nz = 0;
+  for (size_t b = 0; b < 256; b++) {
+    total += buckets[b];
+    if (buckets[b] != 0) nz++;
+  }
+  size_t pos = 0;
+  int w = snprintf(out + pos, sz - pos, "{\"digest\":\"%016llx\",\"total\":%llu,\"nz\":%zu,\"buckets\":[",
+                   (unsigned long long)digest, (unsigned long long)total, nz);
+  if (w > 0 && (size_t)w < sz - pos) pos += (size_t)w;
+  for (size_t b = 0; b < 256 && pos + 24 < sz; b++) {
+    w = snprintf(out + pos, sz - pos, "%s%llu", b == 0 ? "" : ",", (unsigned long long)buckets[b]);
+    if (w > 0 && (size_t)w < sz - pos) pos += (size_t)w;
+  }
+  if (pos + 3 < sz) snprintf(out + pos, sz - pos, "]}");
+  out[sz-1] = 0;
+  free(buckets);
+  free(data);
+}
+static const char *gen_histo_digest(int idx, uint64_t *h) {
+  memset(h, 0, 256 * sizeof(uint64_t));
+  set_rng(idx);
+  switch (idx) {
+    case 0: return "zeros";
+    case 1: h[255] = UINT64_C(1) << 56; return "last_high_byte";
+    case 2: h[0] = UINT64_MAX; return "first_max";
+    case 3: h[255] = UINT64_MAX; return "last_max";
+    case 4: for (size_t b = 0; b < 256; b++) h[b] = UINT64_MAX; return "all_max";
+    case 5: for (size_t b = 0; b < 256; b++) h[b] = 1; return "all_one";
+    case 6: for (size_t b = 0; b < 256; b++) h[b] = UINT64_C(1) << (b % 64); return "bit_walk";
+    case 7: for (size_t b = 0; b < 256; b++) h[b] = (uint64_t)b; return "ramp";
+    case 8: for (size_t b = 0; b < 256; b++) h[b] = UINT64_MAX - (uint64_t)b; return "rev_max";
+    default: for (size_t b = 0; b < 256; b++) h[b] = rng(); return "prng";
+  }
+}
+static void serialize_inputs_histo_digest(int idx, char *out, size_t sz) {
+  uint64_t h[256];
+  const char *kind = gen_histo_digest(idx, h);
+  snprintf(out, sz, "{\"kind\":\"%s\",\"idx\":%d,\"h0\":%llu,\"h255\":%llu}",
+           kind, idx, (unsigned long long)h[0], (unsigned long long)h[255]);
+  out[sz-1] = 0;
+}
+static void drive_histo_digest(int idx, int side, char *out, size_t sz) {
+  uint64_t *h = (uint64_t *)calloc(256, sizeof(uint64_t));
+  gen_histo_digest(idx, h);
+  uint64_t d = (side == 0) ? orig_histo_digest(h) : mut_histo_digest(h);
+  snprintf(out, sz, "{\"ret\":\"%016llx\"}", (unsigned long long)d);
+  out[sz-1] = 0;
+  free(h);
 }
 "#
     .to_string()
@@ -563,7 +970,12 @@ static void drive_bytebuf_view(int idx, int side, char *out, size_t sz) {
 /// Write the orig.c/mut.c renamed sources next to the harness.
 fn write_orig_mut(m: &Module, mutant: &MutantInput, dir: &Path) -> Result<(), String> {
     let cwd = std::env::current_dir().unwrap();
-    let mut names: Vec<&str> = m.fns.iter().filter(|f| !f.internal).map(|f| f.name.as_str()).collect();
+    let mut names: Vec<&str> = m
+        .fns
+        .iter()
+        .filter(|f| !f.internal)
+        .map(|f| f.name.as_str())
+        .collect();
     // The generator is a static inline in the header (internal linkage);
     // rename it too so orig/mut each get their own copy in the same TU.
     if let Some(g) = m.facts.claims.generators.first() {
@@ -574,32 +986,145 @@ fn write_orig_mut(m: &Module, mutant: &MutantInput, dir: &Path) -> Result<(), St
     names.sort_unstable();
     names.dedup();
     let ren = |pre: &str| -> String {
-        names.iter().map(|n| format!("#define {n} {pre}_{n}")).collect::<Vec<_>>().join("\n")
+        names
+            .iter()
+            .map(|n| format!("#define {n} {pre}_{n}"))
+            .collect::<Vec<_>>()
+            .join("\n")
     };
     let orig_c = dir.join("orig.c");
     let mut_c = dir.join("mut.c");
-    fs::write(&orig_c, format!("{}\n#include \"{}\"\n", ren("orig"), cwd.join(&m.file).display())).map_err(|e| e.to_string())?;
-    fs::write(&mut_c, format!("{}\n#include \"{}\"\n", ren("mut"), cwd.join(&mutant.file).display())).map_err(|e| e.to_string())?;
+    fs::write(
+        &orig_c,
+        format!("{}\n#include \"{}\"\n", ren("orig"), cwd.join(&m.file).display()),
+    )
+    .map_err(|e| e.to_string())?;
+    fs::write(
+        &mut_c,
+        format!(
+            "{}\n#include \"{}\"\n",
+            ren("mut"),
+            cwd.join(&mutant.file).display()
+        ),
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 fn all_eq(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Object(oa), Value::Object(ob)) => {
-            if oa.len() != ob.len() { return false; }
+            if oa.len() != ob.len() {
+                return false;
+            }
             for (k, v) in oa {
-                let Some(wb) = ob.get(k) else { return false; };
-                if !all_eq(v, wb) { return false; }
+                let Some(wb) = ob.get(k) else {
+                    return false;
+                };
+                if !all_eq(v, wb) {
+                    return false;
+                }
             }
             true
         }
-        (Value::Array(aa), Value::Array(ba)) => aa.len() == ba.len() && aa.iter().zip(ba.iter()).all(|(x, y)| all_eq(x, y)),
+        (Value::Array(aa), Value::Array(ba)) => {
+            aa.len() == ba.len() && aa.iter().zip(ba.iter()).all(|(x, y)| all_eq(x, y))
+        }
         _ => a == b,
     }
 }
 
+/// Parse harness stdout lines (INFO/RES/TRAP) and return `Some((fn_name, witness))`
+/// on the first mismatch or trap asymmetry.
+fn parse_harness_lines<I, S>(lines: I, fn_names: &[&str]) -> Option<(String, Value)>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut current: Option<(String, Value, [Option<Value>; 2])> = None;
+    for raw in lines {
+        let line = raw.as_ref();
+        let rest: Vec<&str> = line.splitn(4, ' ').collect();
+        let Some(tag) = rest.first() else { continue };
+        match *tag {
+            "INFO" => {
+                let fn_i: usize = rest.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+                let fn_name = fn_names.get(fn_i).copied().unwrap_or("unknown").to_string();
+                let json_str = rest.get(3).unwrap_or(&"{}");
+                let inputs: Value = serde_json::from_str(json_str).unwrap_or(json!({}));
+                current = Some((fn_name, inputs, [None, None]));
+            }
+            "RES" | "TRAP" => {
+                let Some(payload_rest) = rest.get(3) else {
+                    continue;
+                };
+                let mut rs = payload_rest.splitn(2, ' ');
+                let sid: usize = rs.next().unwrap_or("").parse().unwrap_or(99);
+                if sid >= 2 {
+                    continue;
+                }
+                let payload = rs.next().unwrap_or("");
+                let Some((ref fn_name, ref inputs, ref mut sides)) = current else {
+                    continue;
+                };
+                if *tag == "TRAP" {
+                    let class = payload.trim().to_string();
+                    sides[sid] = Some(json!({"trap": class, "out": Value::Null}));
+                } else {
+                    let out_json: Value = serde_json::from_str(payload).unwrap_or(json!({}));
+                    sides[sid] = Some(out_json);
+                }
+                if sides.iter().all(|s| s.is_some()) {
+                    let orig_s = sides[0].clone().unwrap();
+                    let mut_s = sides[1].clone().unwrap();
+                    let orig_trap = orig_s
+                        .get("trap")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("none")
+                        .to_string();
+                    let mut_trap = mut_s
+                        .get("trap")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("none")
+                        .to_string();
+                    let orig_out = if orig_s.get("trap").is_some() {
+                        Value::Null
+                    } else {
+                        orig_s
+                    };
+                    let mut_out = if mut_s.get("trap").is_some() {
+                        Value::Null
+                    } else {
+                        mut_s
+                    };
+                    let one_trap = (orig_trap != "none") != (mut_trap != "none");
+                    let both_trap = orig_trap != "none" && mut_trap != "none";
+                    let eq = all_eq(&orig_out, &mut_out);
+                    if one_trap || (!both_trap && !eq) {
+                        let trap_class = if orig_trap != "none" {
+                            orig_trap.clone()
+                        } else {
+                            mut_trap.clone()
+                        };
+                        let witness = json!({
+                            "inputs": inputs.clone(),
+                            "orig": { "out": orig_out, "trap": orig_trap },
+                            "mut": { "out": mut_out, "trap": mut_trap },
+                            "trap_class": trap_class,
+                        });
+                        return Some((fn_name.clone(), witness));
+                    }
+                    current = None;
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Run the stage 2 harness for ONE mutant. Returns a JSON verdict object:
-/// verdict="gap" with a witness, "clear", or "unknown".
+/// verdict="gap" with fn + witness, "clear", or "unknown".
 pub fn stage2_check(p: &Program, _all_facts: &[FactsDoc], mutant: &MutantInput) -> Value {
     let t0 = Instant::now();
     let secs = || (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0;
@@ -611,30 +1136,28 @@ pub fn stage2_check(p: &Program, _all_facts: &[FactsDoc], mutant: &MutantInput) 
         o.insert("seconds".into(), json!(secs()));
         return Value::Object(o);
     };
-    let gen = m.facts.claims.generators.first();
-    let Some(g) = gen else {
-        let mut o = obj.clone();
-        o.insert("verdict".into(), Value::String("unknown".into()));
-        o.insert("seconds".into(), json!(secs()));
-        return Value::Object(o);
-    };
-    if g.name != "arena_generate" && g.name != "bytebuf_generate" {
-        let mut o = obj.clone();
-        o.insert("verdict".into(), Value::String("unknown".into()));
-        o.insert("why".into(), Value::String(format!("unsupported generator '{}'", g.name)));
-        o.insert("seconds".into(), json!(secs()));
-        return Value::Object(o);
-    }
     let fns = supported_fns(m, mutant.line);
     if fns.is_empty() {
         let mut o = obj.clone();
         o.insert("verdict".into(), Value::String("unknown".into()));
-        o.insert("why".into(), Value::String("no supported public fns reachable from the mutated line".into()));
+        o.insert(
+            "why".into(),
+            Value::String("no supported public fns reachable from the mutated line".into()),
+        );
         o.insert("seconds".into(), json!(secs()));
         return Value::Object(o);
     }
 
-    let dir = CaratConfig::get().spec_dir().join(&mutant.module).join("diff");
+    let parent_name = Path::new(&mutant.file)
+        .parent()
+        .and_then(|x| x.file_name())
+        .and_then(|x| x.to_str())
+        .unwrap_or("mut");
+    let seq = DIFF_SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = CaratConfig::get()
+        .spec_dir()
+        .join(&mutant.module)
+        .join(format!("diff_{parent_name}_{}_{seq}", mutant.line));
     if let Err(e) = fs::create_dir_all(&dir) {
         let mut o = obj.clone();
         o.insert("verdict".into(), Value::String("unknown".into()));
@@ -650,14 +1173,29 @@ pub fn stage2_check(p: &Program, _all_facts: &[FactsDoc], mutant: &MutantInput) 
         return Value::Object(o);
     }
 
-    let gk = generator_kind(m);
-    let has_arena = gk == "arena";
-    let has_bytebuf = gk == "bytebuf";
+    let has_arena = fns.iter().any(|f| {
+        matches!(
+            f.kind,
+            FnKind::ArenaAlloc | FnKind::ArenaAllocArray | FnKind::ArenaReset
+        )
+    });
+    let has_bytebuf = fns.iter().any(|f| {
+        matches!(
+            f.kind,
+            FnKind::BytebufReserve
+                | FnKind::BytebufAppend
+                | FnKind::BytebufJoin
+                | FnKind::BytebufFree
+                | FnKind::BytebufView
+        )
+    });
+    let has_histo = fns
+        .iter()
+        .any(|f| matches!(f.kind, FnKind::HistoBytes | FnKind::HistoDigest));
+
     let harness_c = dir.join("harness.c");
     let harness_bin = dir.join("harness_bin");
-    let src = harness_source(m, &fns, has_arena, has_bytebuf);
-    // orig.c/mut.c are NOT included here; the driver uses extern
-    // declarations for both sides (identical structure to spec_check).
+    let src = harness_source(m, &fns, has_arena, has_bytebuf, has_histo);
     if let Err(e) = fs::write(&harness_c, &src) {
         let mut o = obj.clone();
         o.insert("verdict".into(), Value::String("unknown".into()));
@@ -668,23 +1206,39 @@ pub fn stage2_check(p: &Program, _all_facts: &[FactsDoc], mutant: &MutantInput) 
 
     // Compile
     let cfg = CaratConfig::get();
+    let uses_tasks = m
+        .facts
+        .preprocessor
+        .includes
+        .iter()
+        .any(|i| i.target == "carat_task.h");
     let mut cmd = Command::new(&cfg.analysis_cc);
     cmd.args([
-        "-std=c23", "-O2", "-g",
-        "-fsanitize=address,undefined", "-fsanitize-trap=all",
-        "-I", "include", "-I", "examples",
-        "-I", dir.to_string_lossy().as_ref(),
+        "-std=c23",
+        "-O2",
+        "-g",
+        "-fsanitize=address,undefined",
+        "-fsanitize-trap=all",
+        "-I",
+        "include",
+        "-I",
+        "examples",
+        "-I",
+        dir.to_string_lossy().as_ref(),
     ]);
+    if uses_tasks {
+        cmd.arg("-DCARAT_PURE");
+    }
     if let Some(n) = cfg.spec_small_cap {
         cmd.arg(format!("-DCARAT_SPEC_SMALL_CAP={n}"));
     }
     let orig_c = dir.join("orig.c");
     let mut_c = dir.join("mut.c");
-    cmd.arg(&harness_c)
-        .arg(&orig_c)
-        .arg(&mut_c)
-        .arg("-o")
-        .arg(&harness_bin);
+    cmd.arg(&harness_c).arg(&orig_c).arg(&mut_c);
+    if uses_tasks {
+        cmd.arg(cfg.runtime_task_c());
+    }
+    cmd.arg("-o").arg(&harness_bin);
     let out = match cmd.output() {
         Ok(o) => o,
         Err(e) => {
@@ -698,7 +1252,16 @@ pub fn stage2_check(p: &Program, _all_facts: &[FactsDoc], mutant: &MutantInput) 
     if !out.status.success() {
         let mut o = obj.clone();
         o.insert("verdict".into(), Value::String("unknown".into()));
-        o.insert("why".into(), Value::String(format!("compile failed: {}", String::from_utf8_lossy(&out.stderr).chars().take(800).collect::<String>())));
+        o.insert(
+            "why".into(),
+            Value::String(format!(
+                "compile failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+                    .chars()
+                    .take(800)
+                    .collect::<String>()
+            )),
+        );
         o.insert("seconds".into(), json!(secs()));
         return Value::Object(o);
     }
@@ -720,70 +1283,17 @@ pub fn stage2_check(p: &Program, _all_facts: &[FactsDoc], mutant: &MutantInput) 
     };
     let stdout = child.stdout.take().unwrap();
     use std::io::{BufRead, BufReader};
-    let mut current: Option<(Value, [Option<Value>; 2])> = None;
-    let mut result: Option<Value> = None;
-    for line in BufReader::new(stdout).lines() {
-        let Ok(line) = line else { break };
-        let rest: Vec<&str> = line.splitn(4, ' ').collect();
-        let Some(tag) = rest.first() else { continue };
-        match *tag {
-            "INFO" => {
-                // INFO <idx> <fn_i> <json> — inputs are carried in `current`.
-                let _idx = rest.get(1).unwrap_or(&"0");
-                let _fn_i = rest.get(2).unwrap_or(&"0");
-                let json_str = rest.get(3).unwrap_or(&"{}");
-                let inputs: Value = serde_json::from_str(json_str).unwrap_or(json!({}));
-                current = Some((inputs, [None, None]));
-            }
-            "RES" | "TRAP" => {
-                // RES idx fn_i side <payload> — token 3 is "<side> <payload>"
-                let Some(payload_rest) = rest.get(3) else { continue };
-                let mut rs = payload_rest.splitn(2, ' ');
-                let sid: usize = rs.next().unwrap().parse().unwrap_or(0);
-                if sid >= 2 { continue; }
-                let payload = rs.next().unwrap_or("");
-                let Some((inputs, ref mut sides)) = current.as_mut() else { continue };
-                if *tag == "TRAP" {
-                    let class = payload.trim().to_string();
-                    sides[sid] = Some(json!({"trap": class, "out": Value::Null}));
-                } else {
-                    let out_json: Value = serde_json::from_str(payload).unwrap_or(json!({}));
-                    sides[sid] = Some(out_json);
-                }
-                if sides.iter().all(|s| s.is_some()) {
-                    let orig_s = sides[0].clone().unwrap();
-                    let mut_s = sides[1].clone().unwrap();
-                    let orig_trap = orig_s.get("trap").and_then(|v| v.as_str()).unwrap_or("none").to_string();
-                    let mut_trap = mut_s.get("trap").and_then(|v| v.as_str()).unwrap_or("none").to_string();
-                    let orig_out = if orig_s.get("trap").is_some() { Value::Null } else { orig_s.clone() };
-                    let mut_out = if mut_s.get("trap").is_some() { Value::Null } else { mut_s.clone() };
-                    let one_trap = (orig_trap != "none") != (mut_trap != "none");
-                    let both_trap = orig_trap != "none" && mut_trap != "none";
-                    let eq = all_eq(&orig_out, &mut_out);
-                    if one_trap || (!both_trap && !eq) {
-                        let witness = json!({
-                            "inputs": inputs.clone(),
-                            "orig": { "out": orig_out, "trap": orig_trap },
-                            "mut": { "out": mut_out, "trap": mut_trap },
-                            "trap_class": if orig_trap != "none" { &orig_trap } else { &mut_trap },
-                        });
-                        result = Some(witness);
-                        current = None;
-                        break;
-                    }
-                    current = None;
-                }
-            }
-            _ => {}
-        }
-    }
+    let fn_names: Vec<&str> = fns.iter().map(|f| f.name.as_str()).collect();
+    let lines = BufReader::new(stdout).lines().map_while(Result::ok);
+    let result = parse_harness_lines(lines, &fn_names);
     let _ = child.kill();
     let _ = child.wait();
 
     let mut o = obj.clone();
     match result {
-        Some(w) => {
+        Some((fn_name, w)) => {
             o.insert("verdict".into(), Value::String("gap".into()));
+            o.insert("fn".into(), Value::String(fn_name));
             o.insert("witness".into(), w);
             o.insert("seconds".into(), json!(secs()));
         }
@@ -793,4 +1303,79 @@ pub fn stage2_check(p: &Program, _all_facts: &[FactsDoc], mutant: &MutantInput) 
         }
     }
     Value::Object(o)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kind_of_fn_includes_bytebuf_join_and_histo() {
+        assert_eq!(kind_of_fn("bytebuf_join"), Some(FnKind::BytebufJoin));
+        assert_eq!(kind_of_fn("histo_bytes"), Some(FnKind::HistoBytes));
+        assert_eq!(kind_of_fn("histo_digest"), Some(FnKind::HistoDigest));
+        assert!(is_u64_array_or_ptr("uint64_t *"));
+        assert!(is_u64_array_or_ptr("const uint64_t *"));
+        assert!(is_u64_array_or_ptr("uint64_t[256]"));
+        assert!(!is_u64_array_or_ptr("uint8_t *"));
+    }
+
+    #[test]
+    fn harness_helpers_use_sigsetjmp_sigtrap_and_g_in_call() {
+        let helpers = include_helpers();
+        let main = main_loop();
+        assert!(helpers.contains("sig_atomic_t g_in_call = 0"));
+        assert!(helpers.contains("if (!g_in_call)"));
+        assert!(helpers.contains("sigaction(SIGTRAP, &sa, NULL);"));
+        assert!(helpers.contains("siglongjmp(g_buf, sig ? sig : 1);"));
+        assert!(helpers.contains("\"SIGTRAP\""));
+        assert!(!helpers.contains("trap_line"));
+        assert!(main.contains("sigsetjmp(g_buf, 1)"));
+        assert!(!main.contains("setjmp(g_buf)"));
+        assert!(main.contains("g_in_call = 1;"));
+        assert!(main.contains("g_in_call = 0;"));
+        assert!(main.contains("sig_name(caught_sig)"));
+    }
+
+    #[test]
+    fn bytebuf_and_histo_drivers_cover_boundaries_and_free() {
+        let bb = bytebuf_drivers();
+        assert!(bb.contains("drive_bytebuf_join"));
+        assert!(bb.contains("serialize_inputs_bytebuf_join"));
+        assert!(bb.contains("orig_bytebuf_free(&b);"));
+        let histo = histo_drivers();
+        assert!(histo.contains("0, 1, 2, 7, 8, 9, 15, 16, 17, 63, 64, 65, 255, 256, 300"));
+        assert!(histo.contains("UINT64_C(1) << 56"));
+        assert!(histo.contains("UINT64_MAX"));
+        assert!(histo.contains("drive_histo_bytes"));
+        assert!(histo.contains("drive_histo_digest"));
+    }
+
+    #[test]
+    fn parse_harness_captures_sigtrap_and_fn_name() {
+        let lines = vec![
+            r#"INFO 0 1 {"n":8,"sample":[1,2,3]}"#,
+            r#"RES 0 1 0 {"digest":"deadbeef00000000","total":8,"nz":2,"buckets":[]}"#,
+            r#"TRAP 0 1 1 SIGTRAP"#,
+        ];
+        let (fn_name, witness) = parse_harness_lines(lines, &["histo_digest", "histo_bytes"]).unwrap();
+        assert_eq!(fn_name, "histo_bytes");
+        assert_eq!(witness.get("trap_class").and_then(|v| v.as_str()), Some("SIGTRAP"));
+        assert_eq!(witness["mut"]["trap"].as_str(), Some("SIGTRAP"));
+        assert_eq!(witness["orig"]["trap"].as_str(), Some("none"));
+    }
+
+    #[test]
+    fn parse_harness_detects_value_mismatch_with_fn_name() {
+        let lines = vec![
+            r#"INFO 0 0 {"kind":"last_high_byte","idx":1}"#,
+            r#"RES 0 0 0 {"ret":"aaaaaaaaaaaaaaaa"}"#,
+            r#"RES 0 0 1 {"ret":"bbbbbbbbbbbbbbbb"}"#,
+        ];
+        let (fn_name, witness) = parse_harness_lines(lines, &["histo_digest"]).unwrap();
+        assert_eq!(fn_name, "histo_digest");
+        assert_eq!(witness.get("trap_class").and_then(|v| v.as_str()), Some("none"));
+        assert_eq!(witness["orig"]["out"]["ret"].as_str(), Some("aaaaaaaaaaaaaaaa"));
+        assert_eq!(witness["mut"]["out"]["ret"].as_str(), Some("bbbbbbbbbbbbbbbb"));
+    }
 }

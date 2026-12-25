@@ -1154,28 +1154,10 @@ fn spec_check(p: &Program, all_facts: &[FactsDoc], mutant: &MutantInput) -> Valu
         }
     }
 
-    // Stage 2: concrete differential pre-pass. If Stage 2 convicts the
-    // mutant (gap), short-circuit before CBMC Stage 3.
+    // Stage 2: concrete differential pre-pass. If Stage 2 finds a concrete
+    // difference, short-circuit before CBMC Stage 3.
     let stage2 = crate::spec_diff::stage2_check(p, all_facts, mutant);
-    // Record the Stage 2 outcome in the verdict so the cache can show
-    // every claim-survivor was evaluated through the harness (skip-CBMC
-    // audit trail). The field is absent when Stage 2 is not applicable
-    // (no supported public fns reachable from the mutated line).
-    if let Some(v) = stage2.get("verdict").and_then(|v| v.as_str()) {
-        if v != "unknown" {
-            obj.insert("stage2".into(), Value::String(v.to_string()));
-        }
-    }
-    if stage2.get("verdict").and_then(|v| v.as_str()) == Some("gap") {
-        if let Some(w) = stage2.get("witness").cloned() {
-            obj.insert("witness".into(), w);
-        }
-        obj.insert("verdict".into(), Value::String("gap".into()));
-        obj.insert("stage2".into(), Value::String("gap".into()));
-        if let Some(ref h) = hit {
-            obj.insert("mutated".into(), Value::String(h.clone()));
-        }
-        obj.insert("seconds".into(), serde_json::json!(secs()));
+    if apply_stage2_result(obj, &stage2, &undecided, hit.as_deref(), secs()) {
         return out;
     }
 
@@ -1375,6 +1357,49 @@ fn spec_check(p: &Program, all_facts: &[FactsDoc], mutant: &MutantInput) -> Valu
     out
 }
 
+/// Apply a Stage 2 result onto a spec verdict object.
+/// Returns true when Stage 2 resolved the mutant and Stage 3 CBMC should be skipped.
+fn apply_stage2_result(
+    obj: &mut serde_json::Map<String, Value>,
+    stage2: &Value,
+    undecided: &[String],
+    hit: Option<&str>,
+    seconds: f64,
+) -> bool {
+    if let Some(v) = stage2.get("verdict").and_then(|v| v.as_str()) {
+        if v != "unknown" {
+            obj.insert("stage2".into(), Value::String(v.to_string()));
+        }
+    }
+    if stage2.get("verdict").and_then(|v| v.as_str()) != Some("gap") {
+        return false;
+    }
+    let fn_name = stage2.get("fn").and_then(|v| v.as_str()).unwrap_or("unknown");
+    if let Some(w) = stage2.get("witness").cloned() {
+        obj.insert("witness".into(), w);
+    }
+    if !undecided.is_empty() {
+        obj.insert("verdict".into(), Value::String("unknown".into()));
+        obj.insert(
+            "why".into(),
+            Value::String(format!(
+                "{fn_name} differs, but {} did not finish on the mutant",
+                undecided.join(", ")
+            )),
+        );
+        obj.insert("stage2".into(), Value::String("diff".into()));
+    } else {
+        obj.insert("verdict".into(), Value::String("gap".into()));
+        obj.insert("fn".into(), Value::String(fn_name.to_string()));
+        obj.insert("stage2".into(), Value::String("gap".into()));
+    }
+    if let Some(h) = hit {
+        obj.insert("mutated".into(), Value::String(h.to_string()));
+    }
+    obj.insert("seconds".into(), serde_json::json!(seconds));
+    true
+}
+
 pub fn run_spec(batch_path: &str) -> Result<i32, String> {
     let text = fs::read_to_string(batch_path).map_err(|e| e.to_string())?;
     let batch: Vec<MutantInput> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
@@ -1389,4 +1414,66 @@ pub fn run_spec(batch_path: &str) -> Result<i32, String> {
         println!("{}", serde_json::to_string(&r).unwrap());
     }
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stage2_gap_emits_gap_when_all_claims_finished() {
+        let mut obj = serde_json::Map::new();
+        let stage2 = serde_json::json!({
+            "verdict": "gap",
+            "fn": "bytebuf_join",
+            "witness": {"inputs": {"n": 2}, "orig": {"out": {}, "trap": "none"}, "mut": {"out": {}, "trap": "SIGSEGV"}, "trap_class": "SIGSEGV"},
+        });
+        let skipped = apply_stage2_result(&mut obj, &stage2, &[], Some("bytebuf_join"), 0.42);
+        assert!(skipped);
+        assert_eq!(obj.get("verdict").and_then(|v| v.as_str()), Some("gap"));
+        assert_eq!(obj.get("fn").and_then(|v| v.as_str()), Some("bytebuf_join"));
+        assert_eq!(obj.get("stage2").and_then(|v| v.as_str()), Some("gap"));
+        assert_eq!(obj.get("mutated").and_then(|v| v.as_str()), Some("bytebuf_join"));
+        assert!(obj.get("witness").is_some());
+        assert!(obj.get("why").is_none());
+    }
+
+    #[test]
+    fn stage2_gap_emits_unknown_and_skips_cbmc_when_claim_undecided() {
+        let mut obj = serde_json::Map::new();
+        let stage2 = serde_json::json!({
+            "verdict": "gap",
+            "fn": "histo_bytes",
+            "witness": {"inputs": {"n": 8}, "orig": {"out": {}, "trap": "none"}, "mut": {"out": {}, "trap": "SIGTRAP"}, "trap_class": "SIGTRAP"},
+        });
+        let undecided = vec!["law_histo_digest_sensitive".to_string()];
+        let skipped = apply_stage2_result(&mut obj, &stage2, &undecided, Some("count_chunk"), 0.15);
+        assert!(skipped);
+        assert_eq!(obj.get("verdict").and_then(|v| v.as_str()), Some("unknown"));
+        assert_eq!(obj.get("stage2").and_then(|v| v.as_str()), Some("diff"));
+        assert_eq!(
+            obj.get("why").and_then(|v| v.as_str()),
+            Some("histo_bytes differs, but law_histo_digest_sensitive did not finish on the mutant")
+        );
+        assert!(obj.get("witness").is_some());
+        assert!(obj.get("fn").is_none());
+    }
+
+    #[test]
+    fn stage2_clear_records_audit_and_continues_to_stage3() {
+        let mut obj = serde_json::Map::new();
+        let stage2 = serde_json::json!({"verdict": "clear"});
+        let skipped = apply_stage2_result(&mut obj, &stage2, &[], Some("bytebuf_reserve"), 0.05);
+        assert!(!skipped);
+        assert_eq!(obj.get("stage2").and_then(|v| v.as_str()), Some("clear"));
+    }
+
+    #[test]
+    fn stage2_unknown_omits_stage2_and_continues_to_stage3() {
+        let mut obj = serde_json::Map::new();
+        let stage2 = serde_json::json!({"verdict": "unknown", "why": "no supported public fns"});
+        let skipped = apply_stage2_result(&mut obj, &stage2, &[], None, 0.01);
+        assert!(!skipped);
+        assert!(obj.get("stage2").is_none());
+    }
 }
