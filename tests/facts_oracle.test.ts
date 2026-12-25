@@ -78,6 +78,9 @@ function validateNode(v: unknown, schema: JsonSchema, root: JsonSchema, path: st
     if (typeof schema.minimum === "number" && v < schema.minimum) {
       errors.push(`${path}: ${v} < minimum ${schema.minimum}`);
     }
+    if (typeof schema.maximum === "number" && v > schema.maximum) {
+      errors.push(`${path}: ${v} > maximum ${schema.maximum}`);
+    }
   }
 
   if (Array.isArray(v) && schema.items) {
@@ -106,10 +109,34 @@ function validateNode(v: unknown, schema: JsonSchema, root: JsonSchema, path: st
   }
 }
 
+const DIAG_SCHEMA = JSON.parse(readFileSync(join(ROOT, "schemas/carat.diagnostic.v1.schema.json"), "utf8"));
+const GRADE_SCHEMA = JSON.parse(readFileSync(join(ROOT, "schemas/carat.grade.v1.schema.json"), "utf8"));
+
 /** Validate a JSON document against schemas/carat.facts.v1.schema.json. */
 export function validateFactsV1(doc: unknown): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
   validateNode(doc, FACTS_SCHEMA, FACTS_SCHEMA, "$", errors);
+  return { valid: errors.length === 0, errors };
+}
+
+/** Validate a JSON document against schemas/carat.diagnostic.v1.schema.json. */
+export function validateDiagnosticV1(doc: unknown): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  validateNode(doc, DIAG_SCHEMA, DIAG_SCHEMA, "$", errors);
+  return { valid: errors.length === 0, errors };
+}
+
+/** Validate a JSON document against schemas/carat.grade.v1.schema.json ($defs/request). */
+export function validateGradeRequestV1(doc: unknown): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  validateNode(doc, GRADE_SCHEMA.$defs.request, GRADE_SCHEMA, "$", errors);
+  return { valid: errors.length === 0, errors };
+}
+
+/** Validate a JSON document against schemas/carat.grade.v1.schema.json ($defs/response). */
+export function validateGradeResponseV1(doc: unknown): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  validateNode(doc, GRADE_SCHEMA.$defs.response, GRADE_SCHEMA, "$", errors);
   return { valid: errors.length === 0, errors };
 }
 
@@ -506,3 +533,104 @@ test("golden oracle: ctops complexity (CRAP) and bodyLines match across all modu
     expect(bodyLinesOf(file)).toEqual(expected.bodyLines);
   }
 }, ORACLE_TIMEOUT_MS);
+
+test("schemas/carat.diagnostic.v1.schema.json validates golden diagnostics + witness and rejects invalid shapes", () => {
+  const golden = JSON.parse(readFileSync(join(GOLDEN, "diagnostics.json"), "utf8"));
+  for (const [suite, entry] of Object.entries(golden as Record<string, { diags: unknown[] }>)) {
+    for (const d of entry.diags) {
+      const res = validateDiagnosticV1(d);
+      expect({ suite, valid: res.valid, errors: res.errors }).toEqual({ suite, valid: true, errors: [] });
+    }
+  }
+  const specGap = {
+    schema: "carat.diagnostic/1",
+    code: "CARAT-SPEC-001",
+    module: "bytebuf",
+    fn: "bytebuf_join",
+    message: "bytebuf_join diverges from reference habit",
+    severity: "error",
+    witness: {
+      inputs: { gen_len: 0, n: 0, parts: [], sep: [44], sep_len: 1 },
+      orig: { out: { ret: 0, obs: { view_len: 0, data: [] } }, trap: "none" },
+      mut: { out: null, trap: "SIGSEGV" },
+      trap_class: "SIGSEGV",
+    },
+  };
+  expect(validateDiagnosticV1(specGap)).toEqual({ valid: true, errors: [] });
+  expect(validateDiagnosticV1({ ...specGap, extra: true }).valid).toBe(false);
+  expect(validateDiagnosticV1({ ...specGap, code: "BAD-1" }).valid).toBe(false);
+  expect(validateDiagnosticV1({ ...specGap, witness: { ...specGap.witness, trap_class: "SIGKILL" } }).valid).toBe(false);
+  expect(validateDiagnosticV1({ ...specGap, witness: { ...specGap.witness, extra: 1 } }).valid).toBe(false);
+});
+
+test("schemas/carat.grade.v1.schema.json validates request/response fixtures and rejects bounds violations", () => {
+  const validReq = {
+    schema: "carat.grade.request/1",
+    id: "req-001",
+    module: "ratelimit",
+    datum_header: "examples/ratelimit.h",
+    candidate_c: "int ok(void) { return 0; }",
+    mode: "full",
+    reference_c: "examples/ratelimit.c",
+    wasm_test_c: "int main(void) { return 0; }",
+    expected_datum_hash: "0123456789abcdef",
+    small_cap: 4,
+    timeout_ms: 15000,
+    compile_timeout_ms: 60000,
+    wasm_fuel: 50000000,
+  };
+  expect(validateGradeRequestV1(validReq)).toEqual({ valid: true, errors: [] });
+  expect(validateGradeRequestV1({ ...validReq, extra: 1 }).valid).toBe(false);
+  expect(validateGradeRequestV1({ ...validReq, mode: "bad" }).valid).toBe(false);
+  expect(validateGradeRequestV1({ ...validReq, small_cap: 0 }).valid).toBe(false);
+  expect(validateGradeRequestV1({ ...validReq, small_cap: 4097 }).valid).toBe(false);
+  expect(validateGradeRequestV1({ ...validReq, timeout_ms: 50 }).valid).toBe(false);
+  expect(validateGradeRequestV1({ ...validReq, timeout_ms: 60001 }).valid).toBe(false);
+  expect(validateGradeRequestV1({ ...validReq, compile_timeout_ms: 999 }).valid).toBe(false);
+  expect(validateGradeRequestV1({ ...validReq, compile_timeout_ms: 120001 }).valid).toBe(false);
+  expect(validateGradeRequestV1({ ...validReq, wasm_fuel: 0 }).valid).toBe(false);
+  expect(validateGradeRequestV1({ ...validReq, wasm_fuel: 500000001 }).valid).toBe(false);
+
+  const validRes = {
+    schema: "carat.grade.response/1",
+    id: "req-001",
+    verdict: "pass",
+    passed: true,
+    reward: 1.0,
+    candidate_sha256: "a".repeat(64),
+    datum_hash: "0123456789abcdef",
+    wasm: {
+      ran: true,
+      exit_code: 0,
+      stdout_sha256: "b".repeat(64),
+      timed_out: false,
+      fuel_exhausted: false,
+    },
+    diagnostics: [],
+    elapsed_ms: 142,
+  };
+  expect(validateGradeResponseV1(validRes)).toEqual({ valid: true, errors: [] });
+
+  const parseErrRes = {
+    ...validRes,
+    id: null,
+    verdict: "error",
+    passed: false,
+    reward: 0.0,
+    candidate_sha256: null,
+    datum_hash: null,
+    wasm: { ran: false, exit_code: null, stdout_sha256: null, timed_out: false, fuel_exhausted: false },
+    diagnostics: [
+      {
+        schema: "carat.diagnostic/1",
+        code: "CARAT-GRADE-002",
+        module: "request",
+        message: "request line exceeds 262144 bytes",
+        severity: "error",
+      },
+    ],
+  };
+  expect(validateGradeResponseV1(parseErrRes)).toEqual({ valid: true, errors: [] });
+  expect(validateGradeResponseV1({ ...validRes, reward: 0.5 }).valid).toBe(false);
+  expect(validateGradeResponseV1({ ...validRes, extra: true }).valid).toBe(false);
+});

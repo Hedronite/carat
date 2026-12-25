@@ -1,4 +1,4 @@
-use crate::config::{self, CaratConfig};
+use crate::config::{CaratConfig, RequestCtx};
 use crate::facts::{load_facts, CastFact, FactsDoc, FnFact, RecordFact, TypeRef};
 use crate::program::{
     claims_of, default_files, facts_to_module, format_bound, module_name, Fn, Program, Tier, INF,
@@ -15,16 +15,18 @@ pub struct Diag {
     pub schema: &'static str,
     pub code: String,
     pub module: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "fn", skip_serializing_if = "Option::is_none")]
     pub fn_name: Option<String>,
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub patch: Option<String>,
     pub severity: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub witness: Option<serde_json::Value>,
 }
 
 impl Diag {
-    fn err(code: &str, module: &str, fn_name: Option<&str>, message: String, patch: Option<String>) -> Self {
+    pub fn err(code: &str, module: &str, fn_name: Option<&str>, message: String, patch: Option<String>) -> Self {
         Self {
             schema: "carat.diagnostic/1",
             code: code.to_string(),
@@ -33,10 +35,11 @@ impl Diag {
             message,
             patch,
             severity: "error",
+            witness: None,
         }
     }
 
-    fn note(code: &str, module: &str, fn_name: Option<&str>, message: String, patch: Option<String>) -> Self {
+    pub fn note(code: &str, module: &str, fn_name: Option<&str>, message: String, patch: Option<String>) -> Self {
         Self {
             schema: "carat.diagnostic/1",
             code: code.to_string(),
@@ -45,7 +48,42 @@ impl Diag {
             message,
             patch,
             severity: "note",
+            witness: None,
         }
+    }
+
+    pub fn with_witness(
+        code: &str,
+        module: &str,
+        fn_name: Option<&str>,
+        message: String,
+        patch: Option<String>,
+        witness: serde_json::Value,
+    ) -> Self {
+        Self {
+            schema: "carat.diagnostic/1",
+            code: code.to_string(),
+            module: module.to_string(),
+            fn_name: fn_name.map(|s| s.to_string()),
+            message,
+            patch,
+            severity: "error",
+            witness: Some(witness),
+        }
+    }
+
+    pub fn to_json_string(&self) -> String {
+        let dj = DiagJson {
+            schema: self.schema,
+            code: &self.code,
+            module: &self.module,
+            fn_name: self.fn_name.as_deref(),
+            message: &self.message,
+            patch: self.patch.as_deref(),
+            severity: self.severity,
+            witness: self.witness.as_ref(),
+        };
+        serde_json::to_string(&dj).unwrap()
     }
 }
 
@@ -61,6 +99,8 @@ struct DiagJson<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     patch: Option<&'a str>,
     severity: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    witness: Option<&'a serde_json::Value>,
 }
 
 fn check_fn(p: &mut Program, f: &Fn, diags: &mut Vec<Diag>) {
@@ -586,6 +626,7 @@ fn add_priv(mp: &mut HashMap<String, Vec<PrivOrigin>>, k: &str, items: &[PrivOri
 }
 
 fn check_facts(
+    ctx: &RequestCtx,
     p: &Program,
     doc: &FactsDoc,
     re: &Regexes,
@@ -792,7 +833,7 @@ fn check_facts(
         .collect();
 
     for b in &doc.bodies {
-        if !is_project_file(&b.file) || config::is_dialect_header_path(&b.file) {
+        if !is_project_file(&b.file) || ctx.is_dialect_header_path(&b.file) {
             continue;
         }
         let here = module_name(&b.file);
@@ -1074,7 +1115,7 @@ fn check_facts(
 
     // Record-level C-POIRE checks
     for r in &doc.records {
-        if !is_project_file(&r.decl_file) || config::is_dialect_header_path(&r.decl_file) {
+        if !is_project_file(&r.decl_file) || ctx.is_dialect_header_path(&r.decl_file) {
             continue;
         }
         let here = module_name(&r.decl_file);
@@ -1126,7 +1167,7 @@ fn check_facts(
 
     // File-scope globals
     for g in &doc.globals {
-        if !is_project_file(&g.file) || config::is_dialect_header_path(&g.file) {
+        if !is_project_file(&g.file) || ctx.is_dialect_header_path(&g.file) {
             continue;
         }
         let here = module_name(&g.file);
@@ -1241,7 +1282,7 @@ fn check_facts(
         }
     }
     if let Some(ref hdr) = doc.header {
-        if !config::is_dialect_header_path(hdr) {
+        if !ctx.is_dialect_header_path(hdr) {
             if !doc.preprocessor.include_guard {
                 diags.push(Diag::err(
                     "CARAT-HDR-001",
@@ -1275,7 +1316,7 @@ fn check_facts(
         }
         let body = m.body.trim();
         let plain = re.desig_re.replace_all(body, "");
-        if m.file.ends_with(".h") && !config::is_dialect_header_path(&m.file) {
+        if m.file.ends_with(".h") && !ctx.is_dialect_header_path(&m.file) {
             let has_single_hash = {
                 let bytes = body.as_bytes();
                 let mut found = false;
@@ -1418,8 +1459,8 @@ fn grade_ix(g: &str) -> usize {
     }
 }
 
-fn enforce_floors(p: &Program, diags: &mut Vec<Diag>) {
-    let ledger_path = CaratConfig::get().ledger_path.clone();
+fn enforce_floors_with_ctx(ctx: &RequestCtx, p: &Program, diags: &mut Vec<Diag>) {
+    let ledger_path = ctx.ledger_path.clone();
     let ledger: Vec<LedgerEntry> = if ledger_path.exists() {
         fs::read_to_string(&ledger_path)
             .ok()
@@ -1490,17 +1531,9 @@ fn enforce_floors(p: &Program, diags: &mut Vec<Diag>) {
     }
 }
 
-pub fn run_check(args: &[String], json_out: bool) -> Result<i32, String> {
-    let t0 = Instant::now();
-    let (_opts, rest) = config::activate("check", args)?;
-    let files = if rest.is_empty() {
-        default_files()
-    } else {
-        rest
-    };
-    let facts = load_facts(&files)?;
+pub fn check_program_with_ctx(ctx: &RequestCtx, facts: &[FactsDoc]) -> Vec<Diag> {
     let mut p = Program::new(facts.iter().cloned().map(facts_to_module).collect());
-    let known = known_modules_of(&p, &facts);
+    let known = known_modules_of(&p, facts);
     let mut diags = Vec::new();
     let modules = p.modules.clone();
     for m in &modules {
@@ -1509,11 +1542,10 @@ pub fn run_check(args: &[String], json_out: bool) -> Result<i32, String> {
         }
     }
     let re = Regexes::new();
-    for doc in &facts {
-        check_facts(&p, doc, &re, &known, &mut diags);
+    for doc in facts {
+        check_facts(ctx, &p, doc, &re, &known, &mut diags);
     }
-    enforce_floors(&p, &mut diags);
-    let ms = t0.elapsed().as_millis();
+    enforce_floors_with_ctx(ctx, &p, &mut diags);
 
     let mut seen = HashSet::new();
     let mut i = diags.len();
@@ -1531,19 +1563,25 @@ pub fn run_check(args: &[String], json_out: bool) -> Result<i32, String> {
             diags.remove(i);
         }
     }
+    diags
+}
+
+pub fn run_check(args: &[String], json_out: bool) -> Result<i32, String> {
+    let t0 = Instant::now();
+    let (_opts, rest) = crate::config::activate("check", args)?;
+    let ctx = RequestCtx::from_config(CaratConfig::get());
+    let files = if rest.is_empty() {
+        default_files()
+    } else {
+        rest
+    };
+    let facts = load_facts(&files)?;
+    let diags = check_program_with_ctx(&ctx, &facts);
+    let ms = t0.elapsed().as_millis();
     let errors = diags.iter().filter(|d| d.severity == "error").count();
     if json_out {
         for d in &diags {
-            let dj = DiagJson {
-                schema: d.schema,
-                code: &d.code,
-                module: &d.module,
-                fn_name: d.fn_name.as_deref(),
-                message: &d.message,
-                patch: d.patch.as_deref(),
-                severity: d.severity,
-            };
-            println!("{}", serde_json::to_string(&dj).unwrap());
+            println!("{}", d.to_json_string());
         }
     } else {
         for d in &diags {
@@ -1571,6 +1609,7 @@ pub fn run_check(args: &[String], json_out: bool) -> Result<i32, String> {
 
 #[cfg(test)]
 mod tests {
+    use crate::check::Diag;
     use super::{owner_of, stem_matches};
     use std::collections::BTreeSet;
 
@@ -1636,5 +1675,37 @@ mod tests {
         assert_eq!(owner_of("zzz_thing", &k), "zzz");
         assert_eq!(owner_of("plain", &k), "plain");
         assert_eq!(owner_of("plain", &BTreeSet::new()), "plain");
+    }
+
+    #[test]
+    fn diag_omits_witness_when_none() {
+        let d = Diag::err("CARAT-COST-001", "neg", Some("neg_alloc"), "boom".to_string(), None);
+        let v: serde_json::Value = serde_json::from_str(&d.to_json_string()).unwrap();
+        assert_eq!(v.get("schema").and_then(|x| x.as_str()), Some("carat.diagnostic/1"));
+        assert_eq!(v.get("fn").and_then(|x| x.as_str()), Some("neg_alloc"));
+        assert!(v.get("witness").is_none());
+        assert!(v.get("patch").is_none());
+    }
+
+    #[test]
+    fn diag_includes_witness_when_some() {
+        let w = serde_json::json!({
+            "inputs": {"n": 0},
+            "orig": {"out": {"ret": 0}, "trap": "none"},
+            "mut": {"out": null, "trap": "SIGSEGV"},
+            "trap_class": "SIGSEGV",
+        });
+        let d = Diag::with_witness(
+            "CARAT-SPEC-001",
+            "bytebuf",
+            Some("bytebuf_join"),
+            "diverges".to_string(),
+            None,
+            w.clone(),
+        );
+        let v: serde_json::Value = serde_json::from_str(&d.to_json_string()).unwrap();
+        assert_eq!(v.get("code").and_then(|x| x.as_str()), Some("CARAT-SPEC-001"));
+        assert_eq!(v.get("severity").and_then(|x| x.as_str()), Some("error"));
+        assert_eq!(v.get("witness"), Some(&w));
     }
 }

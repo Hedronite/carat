@@ -1,7 +1,7 @@
 use rayon::prelude::*;
 use serde::Deserialize;
 use std::fs;
-use crate::config::CaratConfig;
+use crate::config::{CaratConfig, RequestCtx};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::UNIX_EPOCH;
@@ -355,11 +355,13 @@ pub struct FactsDoc {
     pub diagnostics: Vec<DiagnosticFact>,
 }
 
+pub fn facts_path_for_with_ctx(ctx: &RequestCtx, file: &str) -> String {
+    ctx.facts_path_for(file).to_string_lossy().into_owned()
+}
+
 pub fn facts_path_for(file: &str) -> String {
-    CaratConfig::get()
-        .facts_path_for(file)
-        .to_string_lossy()
-        .into_owned()
+    let ctx = RequestCtx::from_config(CaratConfig::get());
+    facts_path_for_with_ctx(&ctx, file)
 }
 
 fn mtime_ns(p: &str) -> u128 {
@@ -371,14 +373,12 @@ fn mtime_ns(p: &str) -> u128 {
         .unwrap_or(0)
 }
 
-fn facts_fresh(file: &str, out_path: &str) -> Option<FactsDoc> {
-    if std::env::var("CARAT_NO_FACTS_CACHE").ok().as_deref() == Some("1")
-        || !Path::new(out_path).exists()
-    {
+fn facts_fresh_with_ctx(ctx: &RequestCtx, file: &str, out_path: &str) -> Option<FactsDoc> {
+    if ctx.no_facts_cache || !Path::new(out_path).exists() {
         return None;
     }
     let out_m = mtime_ns(out_path);
-    let dylib_m = mtime_ns(&CaratConfig::get().extractor_plugin);
+    let dylib_m = mtime_ns(&ctx.extractor_plugin);
     if out_m == 0 || dylib_m == 0 || out_m < dylib_m || out_m < mtime_ns(file) {
         return None;
     }
@@ -393,8 +393,7 @@ fn facts_fresh(file: &str, out_path: &str) -> Option<FactsDoc> {
         }
     }
     let fdir = Path::new(file).parent().unwrap_or_else(|| Path::new(""));
-    let cfg = CaratConfig::get();
-    let mut dirs: Vec<&Path> = cfg
+    let mut dirs: Vec<&Path> = ctx
         .include_dirs
         .iter()
         .map(|s| Path::new(s.as_str()))
@@ -415,20 +414,19 @@ fn facts_fresh(file: &str, out_path: &str) -> Option<FactsDoc> {
     Some(doc)
 }
 
-pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
-    let out = facts_path_for(file);
+pub fn extract_one_with_ctx(ctx: &RequestCtx, file: &str, is_header: bool) -> Result<FactsDoc, String> {
+    let out = facts_path_for_with_ctx(ctx, file);
     if !is_header {
-        if let Some(doc) = facts_fresh(file, &out) {
+        if let Some(doc) = facts_fresh_with_ctx(ctx, file, &out) {
             return Ok(doc);
         }
     }
-    let cfg = CaratConfig::get();
-    fs::create_dir_all(&cfg.facts_dir()).map_err(|e| e.to_string())?;
-    let plugin = &cfg.extractor_plugin;
+    fs::create_dir_all(&ctx.facts_dir).map_err(|e| e.to_string())?;
+    let plugin = &ctx.extractor_plugin;
     let plugin_arg = format!("-fplugin={plugin}");
     let pass_arg = format!("-fpass-plugin={plugin}");
-    let mut cmd = Command::new(&cfg.analysis_cc);
-    cmd.arg(STD).args(cfg.include_args());
+    let mut cmd = Command::new(&ctx.analysis_cc);
+    cmd.arg(STD).args(ctx.include_args());
     cmd.args(LINUX_POSIX);
     cmd.args(DARWIN_FORTIFY);
     if is_header {
@@ -453,9 +451,9 @@ pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
             .args(["-S", "-emit-llvm", "-o", "/dev/null", file]);
     }
     cmd.env("CARAT_FACTS_OUT", &out)
-        .env("CARAT_INCLUDE", cfg.carat_include_env())
-        .env("CARAT_INCLUDE_DIR", &cfg.include_dir)
-        .env("CARAT_RUNTIME_DIR", &cfg.runtime_dir)
+        .env("CARAT_INCLUDE", ctx.carat_include_env())
+        .env("CARAT_INCLUDE_DIR", &ctx.include_dir)
+        .env("CARAT_RUNTIME_DIR", &ctx.runtime_dir)
         .env("NIX_HARDENING_ENABLE", "")
         .env("NIX_CFLAGS_COMPILE", "")
         .env("NIX_LDFLAGS", "");
@@ -470,9 +468,19 @@ pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
     serde_json::from_str(&text).map_err(|e| format!("parse {out}: {e}"))
 }
 
-pub fn load_facts(files: &[String]) -> Result<Vec<FactsDoc>, String> {
+pub fn extract_one(file: &str, is_header: bool) -> Result<FactsDoc, String> {
+    let ctx = RequestCtx::from_config(CaratConfig::get());
+    extract_one_with_ctx(&ctx, file, is_header)
+}
+
+pub fn load_facts_with_ctx(ctx: &RequestCtx, files: &[String]) -> Result<Vec<FactsDoc>, String> {
     files
         .par_iter()
-        .map(|f| extract_one(f, f.ends_with(".h")))
+        .map(|f| extract_one_with_ctx(ctx, f, f.ends_with(".h")))
         .collect()
+}
+
+pub fn load_facts(files: &[String]) -> Result<Vec<FactsDoc>, String> {
+    let ctx = RequestCtx::from_config(CaratConfig::get());
+    load_facts_with_ctx(&ctx, files)
 }

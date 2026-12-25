@@ -15,7 +15,7 @@
 //! (histo_bytes, histo_digest; no CARAT_GENERATOR, linked with -DCARAT_PURE
 //! and src/carat_task.c). All other modules fall through to Stage 3 (CBMC).
 
-use crate::config::CaratConfig;
+use crate::config::{CaratConfig, RequestCtx};
 use crate::facts::FactsDoc;
 use crate::program::{fn_params_from_facts, Fn, Module, Program};
 use crate::prove::MutantInput;
@@ -163,23 +163,22 @@ fn is_u64_array_or_ptr(t_trim: &str) -> bool {
     false
 }
 
-fn supported_fns(m: &Module, mutant_line: u64) -> Vec<SupportedFn> {
+fn supported_fns(m: &Module, mutant_line: Option<u64>) -> Vec<SupportedFn> {
     let owned = owned_types(m);
     let gk = generator_kind(m);
     // hit fn = the function whose body_range contains the mutant line
-    let hit = m
-        .facts
-        .functions
-        .iter()
-        .find(|fn_| {
-            fn_.body_range
-                .as_ref()
-                .map(|br| {
-                    br.file == m.file && br.start_line <= mutant_line && mutant_line <= br.end_line
-                })
-                .unwrap_or(false)
-        })
-        .map(|fn_| fn_.name.clone());
+    let hit = mutant_line.and_then(|line| {
+        m.facts
+            .functions
+            .iter()
+            .find(|fn_| {
+                fn_.body_range
+                    .as_ref()
+                    .map(|br| br.file == m.file && br.start_line <= line && line <= br.end_line)
+                    .unwrap_or(false)
+            })
+            .map(|fn_| fn_.name.clone())
+    });
 
     fn reaches(fns_here: &[Fn], from: &Fn, hit: &str, seen: &mut HashSet<String>) -> bool {
         if from.name == hit {
@@ -360,12 +359,25 @@ fn supported_fns(m: &Module, mutant_line: u64) -> Vec<SupportedFn> {
 }
 
 /// Emit the harness C source (shared helpers + per-fn C + dispatch + main loop).
+fn resolve_abs(path: &Path, base_dir: Option<&Path>) -> std::path::PathBuf {
+    if path.is_absolute() {
+        return path.to_path_buf();
+    }
+    match base_dir {
+        Some(base) => base.join(path),
+        None => std::env::current_dir()
+            .unwrap_or_else(|_| std::path::PathBuf::from("."))
+            .join(path),
+    }
+}
+
 fn harness_source(
     m: &Module,
     fns: &[SupportedFn],
     has_arena: bool,
     has_bytebuf: bool,
     has_histo: bool,
+    base_dir: Option<&Path>,
 ) -> String {
     let mut s = String::new();
     let gen_name = m.facts.claims.generators.first().map(|g| g.name.as_str());
@@ -389,7 +401,7 @@ fn harness_source(
     // 2. prelude + module header (renamed via the #defines above)
     s.push_str(include_prelude().as_str());
     if let Some(ref hdr) = m.header {
-        let abs = std::env::current_dir().unwrap().join(hdr);
+        let abs = resolve_abs(Path::new(hdr), base_dir);
         s.push_str(&format!("#include \"{}\"\n", abs.display()));
     }
     // 3. extern declarations for the mut side (same __typeof__ idiom as
@@ -968,8 +980,13 @@ static void drive_histo_digest(int idx, int side, char *out, size_t sz) {
 }
 
 /// Write the orig.c/mut.c renamed sources next to the harness.
-fn write_orig_mut(m: &Module, mutant: &MutantInput, dir: &Path) -> Result<(), String> {
-    let cwd = std::env::current_dir().unwrap();
+fn write_orig_mut(
+    m: &Module,
+    orig_file: &Path,
+    cand_file: &Path,
+    dir: &Path,
+    base_dir: Option<&Path>,
+) -> Result<(), String> {
     let mut names: Vec<&str> = m
         .fns
         .iter()
@@ -994,18 +1011,16 @@ fn write_orig_mut(m: &Module, mutant: &MutantInput, dir: &Path) -> Result<(), St
     };
     let orig_c = dir.join("orig.c");
     let mut_c = dir.join("mut.c");
+    let orig_abs = resolve_abs(orig_file, base_dir);
+    let cand_abs = resolve_abs(cand_file, base_dir);
     fs::write(
         &orig_c,
-        format!("{}\n#include \"{}\"\n", ren("orig"), cwd.join(&m.file).display()),
+        format!("{}\n#include \"{}\"\n", ren("orig"), orig_abs.display()),
     )
     .map_err(|e| e.to_string())?;
     fs::write(
         &mut_c,
-        format!(
-            "{}\n#include \"{}\"\n",
-            ren("mut"),
-            cwd.join(&mutant.file).display()
-        ),
+        format!("{}\n#include \"{}\"\n", ren("mut"), cand_abs.display()),
     )
     .map_err(|e| e.to_string())?;
     Ok(())
@@ -1123,50 +1138,148 @@ where
     None
 }
 
-/// Run the stage 2 harness for ONE mutant. Returns a JSON verdict object:
-/// verdict="gap" with fn + witness, "clear", or "unknown".
-pub fn stage2_check(p: &Program, _all_facts: &[FactsDoc], mutant: &MutantInput) -> Value {
-    let t0 = Instant::now();
-    let secs = || (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0;
-    let mut obj = serde_json::to_value(mutant).unwrap();
-    let obj = obj.as_object_mut().unwrap().clone();
-    let Some(m) = p.modules.iter().find(|x| x.name == mutant.module) else {
-        let mut o = obj.clone();
-        o.insert("verdict".into(), Value::String("unknown".into()));
-        o.insert("seconds".into(), json!(secs()));
-        return Value::Object(o);
+const HARNESS_ASAN_OPTIONS: &str = "detect_leaks=0";
+
+fn harness_compile_args(
+    ctx: &RequestCtx,
+    dir: &Path,
+    uses_tasks: bool,
+    extra_include_dirs: &[std::path::PathBuf],
+) -> Vec<String> {
+    let mut args = vec![
+        "-std=c23".to_string(),
+        "-D_POSIX_C_SOURCE=200809L".to_string(),
+        "-O2".to_string(),
+        "-g".to_string(),
+        "-fsanitize=address,undefined".to_string(),
+        "-fsanitize-trap=all".to_string(),
+    ];
+    for inc in &ctx.include_dirs {
+        args.push("-I".to_string());
+        args.push(inc.clone());
+    }
+    for inc in extra_include_dirs {
+        let s = inc.to_string_lossy().into_owned();
+        if !ctx.include_dirs.iter().any(|d| d == &s) {
+            args.push("-I".to_string());
+            args.push(s);
+        }
+    }
+    args.push("-I".to_string());
+    args.push(dir.to_string_lossy().into_owned());
+    if uses_tasks {
+        args.push("-DCARAT_PURE".to_string());
+    }
+    if let Some(n) = ctx.small_cap {
+        args.push(format!("-DCARAT_SPEC_SMALL_CAP={n}"));
+    }
+    args
+}
+
+fn run_harness_bin(
+    harness_bin: &Path,
+    fn_names: &[&str],
+    secs: &dyn std::ops::Fn() -> f64,
+    obj: &serde_json::Map<String, Value>,
+) -> Value {
+    let mut child = match Command::new(harness_bin.to_string_lossy().as_ref())
+        .env("ASAN_OPTIONS", HARNESS_ASAN_OPTIONS)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            let mut o = obj.clone();
+            o.insert("verdict".into(), Value::String("unknown".into()));
+            o.insert("why".into(), Value::String(format!("spawn: {e}")));
+            o.insert("seconds".into(), json!(secs()));
+            return Value::Object(o);
+        }
     };
-    let fns = supported_fns(m, mutant.line);
+    let stdout = child.stdout.take().unwrap();
+    use std::io::{BufRead, BufReader};
+    let lines = BufReader::new(stdout).lines().map_while(Result::ok);
+    let result = parse_harness_lines(lines, fn_names);
+
+    let mut o = obj.clone();
+    match result {
+        Some((fn_name, w)) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            o.insert("verdict".into(), Value::String("gap".into()));
+            o.insert("fn".into(), Value::String(fn_name));
+            o.insert("witness".into(), w);
+            o.insert("seconds".into(), json!(secs()));
+        }
+        None => {
+            // F3: never treat an abnormal exit / signal kill as "clear".
+            match child.wait() {
+                Ok(status) if status.success() => {
+                    o.insert("verdict".into(), Value::String("clear".into()));
+                    o.insert("seconds".into(), json!(secs()));
+                }
+                Ok(status) => {
+                    o.insert("verdict".into(), Value::String("unknown".into()));
+                    o.insert(
+                        "why".into(),
+                        Value::String(format!("harness exited abnormally: {status}")),
+                    );
+                    o.insert("seconds".into(), json!(secs()));
+                }
+                Err(e) => {
+                    o.insert("verdict".into(), Value::String("unknown".into()));
+                    o.insert("why".into(), Value::String(format!("harness wait: {e}")));
+                    o.insert("seconds".into(), json!(secs()));
+                }
+            }
+        }
+    }
+    Value::Object(o)
+}
+
+fn stage2_diff_internal(
+    m: &Module,
+    orig_file: &Path,
+    cand_file: &Path,
+    mutant_line: Option<u64>,
+    ctx: &RequestCtx,
+    base_dir: Option<&Path>,
+    obj: serde_json::Map<String, Value>,
+    t0: Instant,
+) -> Value {
+    let secs = || (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0;
+    let fns = supported_fns(m, mutant_line);
     if fns.is_empty() {
-        let mut o = obj.clone();
+        let mut o = obj;
         o.insert("verdict".into(), Value::String("unknown".into()));
         o.insert(
             "why".into(),
-            Value::String("no supported public fns reachable from the mutated line".into()),
+            Value::String("no supported public fns reachable".into()),
         );
         o.insert("seconds".into(), json!(secs()));
         return Value::Object(o);
     }
 
-    let parent_name = Path::new(&mutant.file)
+    let parent_name = cand_file
         .parent()
         .and_then(|x| x.file_name())
         .and_then(|x| x.to_str())
-        .unwrap_or("mut");
+        .unwrap_or("cand");
     let seq = DIFF_SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir = CaratConfig::get()
-        .spec_dir()
-        .join(&mutant.module)
-        .join(format!("diff_{parent_name}_{}_{seq}", mutant.line));
+    let label = mutant_line
+        .map(|l| format!("diff_{parent_name}_{l}_{seq}"))
+        .unwrap_or_else(|| format!("diff_files_{seq}"));
+    let dir = ctx.spec_dir.join(&m.name).join(label);
     if let Err(e) = fs::create_dir_all(&dir) {
-        let mut o = obj.clone();
+        let mut o = obj;
         o.insert("verdict".into(), Value::String("unknown".into()));
         o.insert("why".into(), Value::String(format!("mkdir: {e}")));
         o.insert("seconds".into(), json!(secs()));
         return Value::Object(o);
     }
-    if let Err(e) = write_orig_mut(m, mutant, &dir) {
-        let mut o = obj.clone();
+    if let Err(e) = write_orig_mut(m, orig_file, cand_file, &dir, base_dir) {
+        let mut o = obj;
         o.insert("verdict".into(), Value::String("unknown".into()));
         o.insert("why".into(), Value::String(format!("write orig/mut: {e}")));
         o.insert("seconds".into(), json!(secs()));
@@ -1195,54 +1308,41 @@ pub fn stage2_check(p: &Program, _all_facts: &[FactsDoc], mutant: &MutantInput) 
 
     let harness_c = dir.join("harness.c");
     let harness_bin = dir.join("harness_bin");
-    let src = harness_source(m, &fns, has_arena, has_bytebuf, has_histo);
+    let src = harness_source(m, &fns, has_arena, has_bytebuf, has_histo, base_dir);
     if let Err(e) = fs::write(&harness_c, &src) {
-        let mut o = obj.clone();
+        let mut o = obj;
         o.insert("verdict".into(), Value::String("unknown".into()));
         o.insert("why".into(), Value::String(format!("write harness: {e}")));
         o.insert("seconds".into(), json!(secs()));
         return Value::Object(o);
     }
 
-    // Compile
-    let cfg = CaratConfig::get();
+    let mut extra_incs = Vec::new();
+    if let Some(ref hdr) = m.header {
+        let abs_hdr = resolve_abs(Path::new(hdr), base_dir);
+        if let Some(parent) = abs_hdr.parent() {
+            extra_incs.push(parent.to_path_buf());
+        }
+    }
     let uses_tasks = m
         .facts
         .preprocessor
         .includes
         .iter()
         .any(|i| i.target == "carat_task.h");
-    let mut cmd = Command::new(&cfg.analysis_cc);
-    cmd.args([
-        "-std=c23",
-        "-O2",
-        "-g",
-        "-fsanitize=address,undefined",
-        "-fsanitize-trap=all",
-        "-I",
-        "include",
-        "-I",
-        "examples",
-        "-I",
-        dir.to_string_lossy().as_ref(),
-    ]);
-    if uses_tasks {
-        cmd.arg("-DCARAT_PURE");
-    }
-    if let Some(n) = cfg.spec_small_cap {
-        cmd.arg(format!("-DCARAT_SPEC_SMALL_CAP={n}"));
-    }
+    let mut cmd = Command::new(&ctx.analysis_cc);
+    cmd.args(harness_compile_args(ctx, &dir, uses_tasks, &extra_incs));
     let orig_c = dir.join("orig.c");
     let mut_c = dir.join("mut.c");
     cmd.arg(&harness_c).arg(&orig_c).arg(&mut_c);
     if uses_tasks {
-        cmd.arg(cfg.runtime_task_c());
+        cmd.arg(ctx.runtime_task_c());
     }
     cmd.arg("-o").arg(&harness_bin);
     let out = match cmd.output() {
         Ok(o) => o,
         Err(e) => {
-            let mut o = obj.clone();
+            let mut o = obj;
             o.insert("verdict".into(), Value::String("unknown".into()));
             o.insert("why".into(), Value::String(format!("compile spawn: {e}")));
             o.insert("seconds".into(), json!(secs()));
@@ -1250,7 +1350,7 @@ pub fn stage2_check(p: &Program, _all_facts: &[FactsDoc], mutant: &MutantInput) 
         }
     };
     if !out.status.success() {
-        let mut o = obj.clone();
+        let mut o = obj;
         o.insert("verdict".into(), Value::String("unknown".into()));
         o.insert(
             "why".into(),
@@ -1266,43 +1366,58 @@ pub fn stage2_check(p: &Program, _all_facts: &[FactsDoc], mutant: &MutantInput) 
         return Value::Object(o);
     }
 
-    // Run + parse
-    let mut child = match Command::new(harness_bin.to_string_lossy().as_ref())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            let mut o = obj.clone();
-            o.insert("verdict".into(), Value::String("unknown".into()));
-            o.insert("why".into(), Value::String(format!("spawn: {e}")));
-            o.insert("seconds".into(), json!(secs()));
-            return Value::Object(o);
-        }
-    };
-    let stdout = child.stdout.take().unwrap();
-    use std::io::{BufRead, BufReader};
     let fn_names: Vec<&str> = fns.iter().map(|f| f.name.as_str()).collect();
-    let lines = BufReader::new(stdout).lines().map_while(Result::ok);
-    let result = parse_harness_lines(lines, &fn_names);
-    let _ = child.kill();
-    let _ = child.wait();
+    run_harness_bin(&harness_bin, &fn_names, &secs, &obj)
+}
 
-    let mut o = obj.clone();
-    match result {
-        Some((fn_name, w)) => {
-            o.insert("verdict".into(), Value::String("gap".into()));
-            o.insert("fn".into(), Value::String(fn_name));
-            o.insert("witness".into(), w);
-            o.insert("seconds".into(), json!(secs()));
-        }
-        None => {
-            o.insert("verdict".into(), Value::String("clear".into()));
-            o.insert("seconds".into(), json!(secs()));
-        }
-    }
-    Value::Object(o)
+/// Run the stage 2 harness for ONE mutant. Returns a JSON verdict object:
+/// verdict="gap" with fn + witness, "clear", or "unknown".
+pub fn stage2_check(p: &Program, _all_facts: &[FactsDoc], mutant: &MutantInput) -> Value {
+    let t0 = Instant::now();
+    let secs = || (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0;
+    let mut obj = serde_json::to_value(mutant).unwrap();
+    let obj = obj.as_object_mut().unwrap().clone();
+    let Some(m) = p.modules.iter().find(|x| x.name == mutant.module) else {
+        let mut o = obj;
+        o.insert("verdict".into(), Value::String("unknown".into()));
+        o.insert("seconds".into(), json!(secs()));
+        return Value::Object(o);
+    };
+    let ctx = RequestCtx::from_config(CaratConfig::get());
+    stage2_diff_internal(
+        m,
+        Path::new(&m.file),
+        Path::new(&mutant.file),
+        Some(mutant.line),
+        &ctx,
+        None,
+        obj,
+        t0,
+    )
+}
+
+/// Run the Stage 2 concrete differential harness directly comparing
+/// `reference_c` against `candidate_c` across ALL supported public functions
+/// of `reference_m` (no single-line mutant filter, no CBMC, no `OnceLock`).
+pub fn stage2_diff_files(
+    reference_m: &Module,
+    reference_c: &Path,
+    candidate_c: &Path,
+    ctx: &RequestCtx,
+) -> Value {
+    let t0 = Instant::now();
+    let mut obj = serde_json::Map::new();
+    obj.insert("module".into(), Value::String(reference_m.name.clone()));
+    stage2_diff_internal(
+        reference_m,
+        reference_c,
+        candidate_c,
+        None,
+        ctx,
+        Some(&ctx.datum_root),
+        obj,
+        t0,
+    )
 }
 
 #[cfg(test)]
@@ -1377,5 +1492,100 @@ mod tests {
         assert_eq!(witness.get("trap_class").and_then(|v| v.as_str()), Some("none"));
         assert_eq!(witness["orig"]["out"]["ret"].as_str(), Some("aaaaaaaaaaaaaaaa"));
         assert_eq!(witness["mut"]["out"]["ret"].as_str(), Some("bbbbbbbbbbbbbbbb"));
+    }
+
+    #[test]
+    fn harness_compile_args_includes_posix_and_ctx_dirs() {
+        let ctx = RequestCtx {
+            work_dir: std::path::PathBuf::from("/tmp/w"),
+            facts_dir: std::path::PathBuf::from("/tmp/w/facts"),
+            spec_dir: std::path::PathBuf::from("/tmp/w/spec"),
+            include_dirs: vec!["/rt/include".to_string(), "/hdr".to_string()],
+            include_dir: "/rt/include".to_string(),
+            runtime_dir: "/rt/src".to_string(),
+            ledger_path: std::path::PathBuf::from("/tmp/w/ledger.json"),
+            small_cap: Some(4),
+            no_facts_cache: true,
+            analysis_cc: "clang".to_string(),
+            extractor_plugin: "plugin.so".to_string(),
+            cbmc: "cbmc".to_string(),
+            zig: "zig".to_string(),
+            wasmtime: "wasmtime".to_string(),
+            datum_root: std::path::PathBuf::from("/root"),
+        };
+        let args = harness_compile_args(&ctx, Path::new("/tmp/d"), true, &[std::path::PathBuf::from("/hdr")]);
+        assert!(args.contains(&"-D_POSIX_C_SOURCE=200809L".to_string()));
+        assert!(args.contains(&"-DCARAT_PURE".to_string()));
+        assert!(args.contains(&"-DCARAT_SPEC_SMALL_CAP=4".to_string()));
+        assert!(args.contains(&"/rt/include".to_string()));
+        assert!(args.contains(&"/hdr".to_string()));
+        assert!(!args.contains(&"include".to_string()));
+        assert!(!args.contains(&"examples".to_string()));
+    }
+
+    #[test]
+    fn run_harness_bin_abnormal_exit_returns_unknown_not_clear() {
+        let obj = serde_json::Map::new();
+        let secs = || 0.01;
+        let v = run_harness_bin(Path::new("/usr/bin/false"), &["bytebuf_join"], &secs, &obj);
+        assert_eq!(v.get("verdict").and_then(|x| x.as_str()), Some("unknown"));
+        assert!(v
+            .get("why")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .contains("exited abnormally"));
+        assert_eq!(HARNESS_ASAN_OPTIONS, "detect_leaks=0");
+    }
+
+    #[test]
+    fn run_harness_bin_clean_exit_returns_clear() {
+        let obj = serde_json::Map::new();
+        let secs = || 0.01;
+        let v = run_harness_bin(Path::new("/usr/bin/true"), &["bytebuf_join"], &secs, &obj);
+        assert_eq!(v.get("verdict").and_then(|x| x.as_str()), Some("clear"));
+    }
+
+    #[test]
+    fn stage2_diff_files_handles_unsupported_module_without_global_config() {
+        let ctx = RequestCtx {
+            work_dir: std::path::PathBuf::from("/tmp/w"),
+            facts_dir: std::path::PathBuf::from("/tmp/w/facts"),
+            spec_dir: std::path::PathBuf::from("/tmp/w/spec"),
+            include_dirs: vec!["/rt/include".to_string()],
+            include_dir: "/rt/include".to_string(),
+            runtime_dir: "/rt/src".to_string(),
+            ledger_path: std::path::PathBuf::from("/tmp/w/ledger.json"),
+            small_cap: None,
+            no_facts_cache: true,
+            analysis_cc: "clang".to_string(),
+            extractor_plugin: "plugin.so".to_string(),
+            cbmc: "cbmc".to_string(),
+            zig: "zig".to_string(),
+            wasmtime: "wasmtime".to_string(),
+            datum_root: std::path::PathBuf::from("/root"),
+        };
+        let empty_facts: FactsDoc = serde_json::from_value(json!({
+            "schema": "carat.facts/1",
+            "module": "port",
+            "file": "examples/port.c",
+            "header": "examples/port.h",
+            "habit_hash": "0000000000000000",
+            "functions": [],
+            "declarations": [],
+            "bodies": [],
+            "records": [],
+            "enums": [],
+            "globals": [],
+            "datum": { "hash": "0000000000000000", "items": [] },
+            "macros": [],
+            "preprocessor": { "include_guard": false, "header_conditionals": 0, "includes": [], "feature_test_macros": [] },
+            "claims": { "evidence_floor": null, "laws": [], "invariants": [], "totals": [], "generators": [] },
+            "diagnostics": []
+        }))
+        .unwrap();
+        let m = crate::program::facts_to_module(empty_facts);
+        let v = stage2_diff_files(&m, Path::new("examples/port.c"), Path::new("examples/port.c"), &ctx);
+        assert_eq!(v.get("verdict").and_then(|x| x.as_str()), Some("unknown"));
+        assert_eq!(v.get("module").and_then(|x| x.as_str()), Some("port"));
     }
 }
