@@ -15,7 +15,94 @@ pub struct CaratConfig {
     pub analysis_cc: String,
     pub extractor_plugin: String,
     pub cbmc: String,
+    pub zig: String,
+    pub wasmtime: String,
+    pub datum_root: PathBuf,
     pub spec_small_cap: Option<u32>,
+}
+
+/// Per-request isolated execution context (F5) for multi-request daemon mode.
+///
+/// Immutable toolchain paths are copied from `CaratConfig`, while working
+/// directories, include search paths, ledger path, `small_cap`, and cache flags
+/// can be overridden per request without mutating process `cwd` or calling
+/// `OnceLock::set` more than once.
+#[derive(Clone, Debug)]
+pub struct RequestCtx {
+    pub work_dir: PathBuf,
+    pub facts_dir: PathBuf,
+    pub spec_dir: PathBuf,
+    pub include_dirs: Vec<String>,
+    pub include_dir: String,
+    pub runtime_dir: String,
+    pub ledger_path: PathBuf,
+    pub small_cap: Option<u32>,
+    pub no_facts_cache: bool,
+    pub analysis_cc: String,
+    pub extractor_plugin: String,
+    pub cbmc: String,
+    pub zig: String,
+    pub wasmtime: String,
+    pub datum_root: PathBuf,
+}
+
+impl RequestCtx {
+    pub fn from_config(cfg: &CaratConfig) -> Self {
+        let no_facts_cache = env::var("CARAT_NO_FACTS_CACHE").ok().as_deref() == Some("1");
+        Self {
+            work_dir: cfg.build_dir.clone(),
+            facts_dir: cfg.facts_dir(),
+            spec_dir: cfg.spec_dir(),
+            include_dirs: cfg.include_dirs.clone(),
+            include_dir: cfg.include_dir.clone(),
+            runtime_dir: cfg.runtime_dir.clone(),
+            ledger_path: cfg.ledger_path.clone(),
+            small_cap: cfg.spec_small_cap,
+            no_facts_cache,
+            analysis_cc: cfg.analysis_cc.clone(),
+            extractor_plugin: cfg.extractor_plugin.clone(),
+            cbmc: cfg.cbmc.clone(),
+            zig: cfg.zig.clone(),
+            wasmtime: cfg.wasmtime.clone(),
+            datum_root: cfg.datum_root.clone(),
+        }
+    }
+
+    pub fn include_args(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for d in &self.include_dirs {
+            out.push("-I".to_string());
+            out.push(d.clone());
+        }
+        out
+    }
+
+    pub fn carat_include_env(&self) -> String {
+        self.include_dirs.join(":")
+    }
+
+    pub fn facts_path_for(&self, file: &str) -> PathBuf {
+        let clean: String = file
+            .chars()
+            .map(|c| if c == '/' || c == '.' { '_' } else { c })
+            .collect();
+        self.facts_dir.join(format!("{clean}.facts.json"))
+    }
+
+    pub fn runtime_task_c(&self) -> String {
+        format!("{}/carat_task.c", self.runtime_dir.trim_end_matches('/'))
+    }
+
+    pub fn is_dialect_header_path(&self, path: &str) -> bool {
+        if path.starts_with("include/") {
+            return true;
+        }
+        let id = self.include_dir.trim_end_matches('/');
+        if id.is_empty() {
+            return false;
+        }
+        path.starts_with(&format!("{id}/")) || path == id
+    }
 }
 
 impl CaratConfig {
@@ -68,6 +155,13 @@ impl CaratConfig {
         let extractor_plugin =
             env::var("CARAT_EXTRACTOR_PLUGIN").unwrap_or_else(|_| Self::default_extractor());
         let cbmc = env::var("CARAT_CBMC").unwrap_or_else(|_| "cbmc".to_string());
+        let zig = env::var("CARAT_ZIG").unwrap_or_else(|_| "zig".to_string());
+        let wasmtime = env::var("CARAT_WASMTIME").unwrap_or_else(|_| "wasmtime".to_string());
+        let datum_root = opts
+            .datum_root
+            .clone()
+            .or_else(|| env::var("CARAT_DATUM_ROOT").ok())
+            .unwrap_or_else(|| ".".to_string());
 
         let spec_small_cap = match opts.small_cap {
             Some(n) => Some(n),
@@ -115,6 +209,9 @@ impl CaratConfig {
             analysis_cc,
             extractor_plugin,
             cbmc,
+            zig,
+            wasmtime,
+            datum_root: PathBuf::from(datum_root),
             spec_small_cap,
         })
     }
@@ -170,6 +267,8 @@ pub struct ParsedOpts {
     pub facts: Option<String>,
     pub out: Option<String>,
     pub small_cap: Option<u32>,
+    pub datum_root: Option<String>,
+    pub socket: Option<String>,
 }
 
 pub fn parse_flags(cmd: &str, args: &[String]) -> Result<(ParsedOpts, Vec<String>), String> {
@@ -229,6 +328,14 @@ pub fn parse_flags(cmd: &str, args: &[String]) -> Result<(ParsedOpts, Vec<String
                 }
                 opts.small_cap = Some(n);
             }
+            "--datum-root" if cmd == "grade" || cmd == "daemon" => {
+                i += 1;
+                opts.datum_root = Some(take_arg(args, i)?);
+            }
+            "--socket" if cmd == "daemon" => {
+                i += 1;
+                opts.socket = Some(take_arg(args, i)?);
+            }
             other if other.starts_with('-') => {
                 return Err(format!("unknown flag: {other}"));
             }
@@ -273,4 +380,76 @@ pub fn is_dialect_header_path(path: &str) -> bool {
         return false;
     }
     path.starts_with(&format!("{id}/")) || path == id
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_flags_accepts_grade_and_daemon_flags() {
+        let g_args = vec![
+            "--datum-root".to_string(),
+            "/tmp/root".to_string(),
+            "req.json".to_string(),
+        ];
+        let (opts, rest) = parse_flags("grade", &g_args).unwrap();
+        assert_eq!(opts.datum_root.as_deref(), Some("/tmp/root"));
+        assert_eq!(rest, vec!["req.json"]);
+
+        let d_args = vec![
+            "--datum-root".to_string(),
+            "/tmp/root".to_string(),
+            "--socket".to_string(),
+            "/tmp/g.sock".to_string(),
+        ];
+        let (dopts, drest) = parse_flags("daemon", &d_args).unwrap();
+        assert_eq!(dopts.datum_root.as_deref(), Some("/tmp/root"));
+        assert_eq!(dopts.socket.as_deref(), Some("/tmp/g.sock"));
+        assert!(drest.is_empty());
+
+        assert!(parse_flags("grade", &["--socket".to_string(), "/tmp/g.sock".to_string()]).is_err());
+        assert!(parse_flags("check", &["--datum-root".to_string(), "/tmp".to_string()]).is_err());
+    }
+
+    #[test]
+    fn request_ctx_from_config_copies_fields_and_isolates_overrides() {
+        let cfg = CaratConfig {
+            build_dir: PathBuf::from("build"),
+            ledger_path: PathBuf::from("evidence/ledger.json"),
+            lockfile_path: PathBuf::from("datum.lock"),
+            include_dirs: vec!["include".to_string(), "examples".to_string()],
+            include_dir: "include".to_string(),
+            runtime_dir: "src".to_string(),
+            analysis_cc: "clang".to_string(),
+            extractor_plugin: "carat_extract.so".to_string(),
+            cbmc: "cbmc".to_string(),
+            zig: "zig".to_string(),
+            wasmtime: "wasmtime".to_string(),
+            datum_root: PathBuf::from("."),
+            spec_small_cap: Some(8),
+        };
+        let mut ctx = RequestCtx::from_config(&cfg);
+        assert_eq!(ctx.work_dir, PathBuf::from("build"));
+        assert_eq!(ctx.facts_dir, PathBuf::from("build/facts"));
+        assert_eq!(ctx.spec_dir, PathBuf::from("build/spec"));
+        assert_eq!(ctx.small_cap, Some(8));
+        assert_eq!(ctx.zig, "zig");
+        assert_eq!(ctx.wasmtime, "wasmtime");
+        assert_eq!(ctx.datum_root, PathBuf::from("."));
+        assert!(ctx.is_dialect_header_path("include/carat.h"));
+        assert!(!ctx.is_dialect_header_path("examples/ratelimit.h"));
+
+        // Overriding per-request fields does not affect cfg.
+        ctx.work_dir = PathBuf::from("/tmp/req1");
+        ctx.facts_dir = PathBuf::from("/tmp/req1/facts");
+        ctx.spec_dir = PathBuf::from("/tmp/req1/spec");
+        ctx.include_dir = "/tmp/rt/include".to_string();
+        ctx.no_facts_cache = true;
+        ctx.small_cap = Some(4);
+        assert!(ctx.is_dialect_header_path("/tmp/rt/include/carat.h"));
+        assert_eq!(ctx.runtime_task_c(), "src/carat_task.c");
+        assert_eq!(cfg.build_dir, PathBuf::from("build"));
+        assert_eq!(cfg.spec_small_cap, Some(8));
+    }
 }

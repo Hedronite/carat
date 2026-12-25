@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hedronite.dev/schemas/carat.diagnostic.v1.schema.json",
+  "title": "carat.diagnostic/1",
+  "description": "Closed schema for Carat diagnostic JSON lines with optional concrete Stage-2 differential witness.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "code", "module", "message", "severity"],
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "carat.diagnostic/1"
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^CARAT-[A-Z]+-[0-9]{3}$"
+    },
+    "module": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fn": {
+      "type": "string",
+      "minLength": 1
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1
+    },
+    "patch": {
+      "type": "string"
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["error", "note"]
+    },
+    "witness": {
+      "$ref": "#/$defs/witness"
+    }
+  },
+  "$defs": {
+    "trap_class": {
+      "type": "string",
+      "enum": [
+        "none",
+        "SIGSEGV",
+        "SIGBUS",
+        "SIGFPE",
+        "SIGILL",
+        "SIGABRT",
+        "SIGTRAP",
+        "SIGALRM",
+        "SIGUNKNOWN"
+      ]
+    },
+    "side_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["out", "trap"],
+      "properties": {
+        "out": {
+          "type": ["object", "null"]
+        },
+        "trap": {
+          "$ref": "#/$defs/trap_class"
+        }
+      }
+    },
+    "witness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inputs", "orig", "mut", "trap_class"],
+      "properties": {
+        "inputs": {
+          "type": "object"
+        },
+        "orig": {
+          "$ref": "#/$defs/side_result"
+        },
+        "mut": {
+          "$ref": "#/$defs/side_result"
+        },
+        "trap_class": {
+          "$ref": "#/$defs/trap_class"
+        }
+      }
+    }
+  }
+}

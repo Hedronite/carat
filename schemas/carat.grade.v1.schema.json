@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hedronite.dev/schemas/carat.grade.v1.schema.json",
+  "title": "carat.grade.*/1",
+  "description": "Closed schemas for carat grade and carat daemon NDJSON request/response protocol (rev 2).",
+  "$defs": {
+    "trap_class": {
+      "type": "string",
+      "enum": [
+        "none",
+        "SIGSEGV",
+        "SIGBUS",
+        "SIGFPE",
+        "SIGILL",
+        "SIGABRT",
+        "SIGTRAP",
+        "SIGALRM",
+        "SIGUNKNOWN"
+      ]
+    },
+    "side_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["out", "trap"],
+      "properties": {
+        "out": {
+          "type": ["object", "null"]
+        },
+        "trap": {
+          "$ref": "#/$defs/trap_class"
+        }
+      }
+    },
+    "witness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inputs", "orig", "mut", "trap_class"],
+      "properties": {
+        "inputs": {
+          "type": "object"
+        },
+        "orig": {
+          "$ref": "#/$defs/side_result"
+        },
+        "mut": {
+          "$ref": "#/$defs/side_result"
+        },
+        "trap_class": {
+          "$ref": "#/$defs/trap_class"
+        }
+      }
+    },
+    "diagnostic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "code", "module", "message", "severity"],
+      "properties": {
+        "schema": {
+          "type": "string",
+          "const": "carat.diagnostic/1"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^CARAT-[A-Z]+-[0-9]{3}$"
+        },
+        "module": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fn": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "patch": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["error", "note"]
+        },
+        "witness": {
+          "$ref": "#/$defs/witness"
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "id", "module", "datum_header", "candidate_c", "mode"],
+      "properties": {
+        "schema": {
+          "type": "string",
+          "const": "carat.grade.request/1"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "module": {
+          "type": "string",
+          "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+        },
+        "datum_header": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\.h$"
+        },
+        "candidate_c": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["check", "wasm", "spec_diff", "full"]
+        },
+        "reference_c": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\.c$"
+        },
+        "wasm_test_c": {
+          "type": "string"
+        },
+        "expected_datum_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "small_cap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "compile_timeout_ms": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 120000
+        },
+        "wasm_fuel": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500000000
+        }
+      }
+    },
+    "wasm_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ran", "exit_code", "stdout_sha256", "timed_out", "fuel_exhausted"],
+      "properties": {
+        "ran": {
+          "type": "boolean"
+        },
+        "exit_code": {
+          "type": ["integer", "null"]
+        },
+        "stdout_sha256": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          ]
+        },
+        "timed_out": {
+          "type": "boolean"
+        },
+        "fuel_exhausted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "id",
+        "verdict",
+        "passed",
+        "reward",
+        "candidate_sha256",
+        "datum_hash",
+        "wasm",
+        "diagnostics",
+        "elapsed_ms"
+      ],
+      "properties": {
+        "schema": {
+          "type": "string",
+          "const": "carat.grade.response/1"
+        },
+        "id": {
+          "type": ["string", "null"]
+        },
+        "verdict": {
+          "type": "string",
+          "enum": ["pass", "fail", "error"]
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "reward": {
+          "type": "number",
+          "enum": [0, 1]
+        },
+        "candidate_sha256": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          ]
+        },
+        "datum_hash": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "string", "pattern": "^[0-9a-f]{16}$" }
+          ]
+        },
+        "wasm": {
+          "$ref": "#/$defs/wasm_result"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/diagnostic"
+          }
+        },
+        "elapsed_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}
