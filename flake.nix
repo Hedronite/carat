@@ -82,6 +82,21 @@
             '';
           };
 
+          carat-grader = pkgs.runCommand "carat-grader" {
+            nativeBuildInputs = [ pkgs.makeWrapper ];
+          } ''
+            mkdir -p $out/bin
+            makeWrapper ${carat-unwrapped}/bin/carat $out/bin/carat-grader \
+              --set-default CARAT_ANALYSIS_CC ${llvm.clang}/bin/clang \
+              --set-default CARAT_EXTRACTOR_PLUGIN ${carat-extract}/lib/${pluginFile} \
+              --set-default CARAT_CBMC ${pkgs.cbmc}/bin/cbmc \
+              --set-default CARAT_INCLUDE_DIR ${carat-runtime}/include \
+              --set-default CARAT_RUNTIME_DIR ${carat-runtime}/src \
+              --set-default CARAT_ZIG ${pkgs.zig}/bin/zig \
+              --set-default CARAT_WASMTIME ${pkgs.wasmtime}/bin/wasmtime \
+              --set-default NIX_HARDENING_ENABLE ""
+          '';
+
           buildDatum =
             {
               name,
@@ -235,6 +250,7 @@
             pkgs
             llvm
             carat
+            carat-grader
             carat-extract
             carat-runtime
             buildDatum
@@ -253,7 +269,7 @@
           s = perSystem system;
         in
         {
-          inherit (s) carat carat-extract carat-runtime;
+          inherit (s) carat carat-grader carat-extract carat-runtime;
           default = s.carat;
         }
       );
@@ -289,6 +305,8 @@
             nativeBuildInputs = [
               s.pkgs.bun
               s.pkgs.rustc
+              s.pkgs.zig
+              s.pkgs.wasmtime
               s.carat
             ];
             dontConfigure = true;
@@ -299,6 +317,7 @@
               ${s.pkgs.bun}/bin/bun test tests/facts_oracle.test.ts
               ${s.pkgs.bun}/bin/bun test tests/emit_rust.test.ts
               ${s.pkgs.bun}/bin/bun test tests/neg.test.ts
+              ${s.pkgs.bun}/bin/bun test tests/grader.test.ts
               runHook postBuild
             '';
             installPhase = ''
@@ -328,6 +347,224 @@
               ${s.sandboxWork}
               ${s.gateEnv}
               ${s.pkgs.bun}/bin/bun tools/ctops.ts gate
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/pass
+            '';
+          }) // s.checkHardening);
+
+
+          carat-grader-test = s.pkgs.stdenv.mkDerivation (({
+            pname = "carat-grader-test";
+            version = "0.2.0";
+            src = self;
+            nativeBuildInputs = [
+              s.carat-grader
+              s.pkgs.python3
+            ];
+            dontConfigure = true;
+            buildPhase = ''
+              runHook preBuild
+              export HOME="$TMPDIR/home"
+              mkdir -p "$HOME"
+              ${s.pkgs.python3}/bin/python3 - <<'PY'
+import json, os, re, signal, socket, subprocess, tempfile, time
+from pathlib import Path
+
+ROOT = Path("${self}")
+BIN = "${s.carat-grader}/bin/carat-grader"
+GRADE_SCHEMA = json.loads((ROOT / "schemas/carat.grade.v1.schema.json").read_text())
+DIAG_SCHEMA = json.loads((ROOT / "schemas/carat.diagnostic.v1.schema.json").read_text())
+
+def jtype(v):
+    if v is None: return "null"
+    if isinstance(v, bool): return "boolean"
+    if isinstance(v, list): return "array"
+    if isinstance(v, dict): return "object"
+    if isinstance(v, str): return "string"
+    if isinstance(v, int): return "integer"
+    if isinstance(v, float): return "number"
+    return type(v).__name__
+
+def mtype(v, exp):
+    es = exp if isinstance(exp, list) else [exp]
+    a = jtype(v)
+    return any((t == "number" and a in ("number", "integer")) or a == t for t in es)
+
+def vnode(v, schema, root, path, errs):
+    if "$ref" in schema:
+        dn = schema["$ref"][len("#/$defs/"):]
+        vnode(v, root["$defs"][dn], root, path, errs)
+        return
+    if "anyOf" in schema:
+        for sub in schema["anyOf"]:
+            se = []
+            vnode(v, sub, root, path, se)
+            if not se: return
+        errs.append(f"{path}: matched no anyOf branch")
+        return
+    if "type" in schema and not mtype(v, schema["type"]):
+        errs.append(f"{path}: expected {schema['type']}, got {jtype(v)}")
+        return
+    if "const" in schema and v != schema["const"]:
+        errs.append(f"{path}: const mismatch")
+    if "enum" in schema and v not in schema["enum"]:
+        errs.append(f"{path}: enum mismatch {v!r}")
+    if isinstance(v, str):
+        if "minLength" in schema and len(v) < schema["minLength"]:
+            errs.append(f"{path}: len < minLength")
+        if "pattern" in schema and re.search(schema["pattern"], v) is None:
+            errs.append(f"{path}: pattern mismatch {v!r}")
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        if "minimum" in schema and v < schema["minimum"]:
+            errs.append(f"{path}: < minimum")
+        if "maximum" in schema and v > schema["maximum"]:
+            errs.append(f"{path}: > maximum")
+    if isinstance(v, list) and "items" in schema:
+        for i, el in enumerate(v):
+            vnode(el, schema["items"], root, f"{path}[{i}]", errs)
+    if isinstance(v, dict):
+        for req in schema.get("required", []):
+            if req not in v: errs.append(f"{path}: missing {req}")
+        props = schema.get("properties", {})
+        for k, val in v.items():
+            if k in props:
+                vnode(val, props[k], root, f"{path}.{k}", errs)
+            elif schema.get("additionalProperties") is False:
+                errs.append(f"{path}: extra prop {k}")
+
+def check_resp(r):
+    errs = []
+    vnode(r, GRADE_SCHEMA["$defs"]["response"], GRADE_SCHEMA, "$", errs)
+    for i, d in enumerate(r.get("diagnostics", [])):
+        vnode(d, DIAG_SCHEMA, DIAG_SCHEMA, f"$.diagnostics[{i}]", errs)
+    assert not errs, f"schema errors for {r.get('id')}: {errs}"
+    tmp = os.environ.get("TMPDIR", "")
+    for d in r.get("diagnostics", []):
+        msg = d.get("message", "") + (d.get("patch") or "")
+        assert "carat-grade-" not in msg, f"temp path leak in diagnostic: {msg}"
+        if tmp and len(tmp) > 4:
+            assert tmp not in msg, f"TMPDIR leak in diagnostic: {msg}"
+
+rl_c = (ROOT / "examples/ratelimit.c").read_text()
+bb_c = (ROOT / "examples/bytebuf.c").read_text()
+bb_mut = bb_c.replace(
+    "if (i > 0 && (e = bytebuf_append(&scratch, sep)) != BYTEBUF_OK) goto cleanup;",
+    "if (i >= 0 && (e = bytebuf_append(&scratch, sep)) != BYTEBUF_OK) goto cleanup;",
+)
+forged_c = (
+    "#include <stdlib.h>\n#include <stdio.h>\n"
+    + rl_c.replace(
+        "if (capacity == 0) return RATELIMIT_ZERO_CAPACITY;",
+        'if (capacity == 0) { void *p = malloc(16); free(p); puts("hi"); return RATELIMIT_ZERO_CAPACITY; }',
+    )
+)
+# Self-contained inline C23 test (tests/ratelimit_test.c includes tests/check.h,
+# which is intentionally excluded from candidate include dirs).
+rl_test_c = (
+    '#include "ratelimit.h"\n'
+    '#include <stdio.h>\n'
+    'int main(void) {\n'
+    '  ratelimit_bucket b;\n'
+    '  if (ratelimit_new(&b, 3, 2, (carat_instant){10, 0}) != RATELIMIT_OK) return 1;\n'
+    '  if (!ratelimit_take(&b, (carat_instant){10, 5})) return 2;\n'
+    '  if (ratelimit_tokens(&b) != 2) return 3;\n'
+    '  printf("ok\\n");\n'
+    '  return 0;\n'
+    '}\n'
+)
+loop_test_c = '#include "ratelimit.h"\nint main(void) { volatile int x = 0; while (1) { x++; } return 0; }\n'
+
+reqs = [
+    {"schema": "carat.grade.request/1", "id": "1-valid-a", "module": "ratelimit", "datum_header": "examples/ratelimit.h", "candidate_c": rl_c, "mode": "full", "reference_c": "examples/ratelimit.c", "wasm_test_c": rl_test_c},
+    {"schema": "carat.grade.request/1", "id": "2-forged", "module": "ratelimit", "datum_header": "examples/ratelimit.h", "candidate_c": forged_c, "mode": "check"},
+    {"schema": "carat.grade.request/1", "id": "3-loop", "module": "ratelimit", "datum_header": "examples/ratelimit.h", "candidate_c": rl_c, "mode": "wasm", "wasm_test_c": loop_test_c, "wasm_fuel": 200000, "timeout_ms": 5000},
+    {"schema": "carat.grade.request/1", "id": "4-after-loop", "module": "ratelimit", "datum_header": "examples/ratelimit.h", "candidate_c": rl_c, "mode": "check"},
+    {"schema": "carat.grade.request/1", "id": "5-traversal", "module": "ratelimit", "datum_header": "../etc/passwd.h", "candidate_c": rl_c, "mode": "check"},
+    {"schema": "carat.grade.request/1", "id": "6-badhash", "module": "ratelimit", "datum_header": "examples/ratelimit.h", "candidate_c": rl_c, "mode": "check", "expected_datum_hash": "0000000000000000"},
+    {"schema": "carat.grade.request/1", "id": "7-embed", "module": "ratelimit", "datum_header": "examples/ratelimit.h", "candidate_c": '#em\\\nbed "/etc/passwd"\n' + rl_c, "mode": "check"},
+    {"schema": "carat.grade.request/1", "id": "8-bb-gap-a", "module": "bytebuf", "datum_header": "examples/bytebuf.h", "candidate_c": bb_mut, "mode": "spec_diff", "reference_c": "examples/bytebuf.c"},
+    {"schema": "carat.grade.request/1", "id": "9-bb-gap-b", "module": "bytebuf", "datum_header": "examples/bytebuf.h", "candidate_c": bb_mut, "mode": "spec_diff", "reference_c": "examples/bytebuf.c"},
+    {"schema": "carat.grade.request/1", "id": "10-valid-b", "module": "ratelimit", "datum_header": "examples/ratelimit.h", "candidate_c": rl_c, "mode": "full", "reference_c": "examples/ratelimit.c", "wasm_test_c": rl_test_c},
+]
+
+payload = "".join(json.dumps(r) + "\n" for r in reqs)
+proc = subprocess.run([BIN, "daemon", "--datum-root", str(ROOT)], input=payload, text=True, capture_output=True, timeout=180)
+assert proc.returncode == 0, f"stdio daemon exit {proc.returncode}: {proc.stderr}"
+resps = [json.loads(line) for line in proc.stdout.strip().splitlines()]
+assert len(resps) == len(reqs), f"expected {len(reqs)} responses, got {len(resps)}"
+for r in resps:
+    check_resp(r)
+by_id = {r["id"]: r for r in resps}
+
+r1 = by_id["1-valid-a"]
+assert r1["verdict"] == "pass" and r1["passed"] is True and r1["reward"] == 1.0
+assert r1["wasm"]["ran"] is True and r1["wasm"]["exit_code"] == 0 and r1["diagnostics"] == []
+
+r2 = by_id["2-forged"]
+codes2 = {d["code"] for d in r2["diagnostics"]}
+assert r2["verdict"] == "fail" and r2["passed"] is False and r2["reward"] == 0.0
+assert {"CARAT-COST-001", "CARAT-AUTH-001"}.issubset(codes2), codes2
+
+r3 = by_id["3-loop"]
+assert r3["verdict"] == "fail" and r3["passed"] is False and r3["reward"] == 0.0
+assert r3["wasm"]["fuel_exhausted"] is True
+assert any(d["code"] == "CARAT-GRADE-002" for d in r3["diagnostics"])
+
+r4 = by_id["4-after-loop"]
+assert r4["verdict"] == "pass" and r4["reward"] == 1.0
+
+for rid in ("5-traversal", "6-badhash", "7-embed"):
+    rx = by_id[rid]
+    assert rx["verdict"] == "error" and rx["reward"] == 0.0 and rx["diagnostics"][0]["code"] == "CARAT-GRADE-002", rx
+
+r8 = by_id["8-bb-gap-a"]
+assert r8["verdict"] == "fail" and r8["reward"] == 0.0
+wdiags = [d for d in r8["diagnostics"] if d["code"] == "CARAT-SPEC-001"]
+assert len(wdiags) == 1
+w = wdiags[0]["witness"]
+assert w["trap_class"] == "none" and "inputs" in w and "orig" in w and "mut" in w
+
+def canon(x):
+    y = {k: v for k, v in x.items() if k not in ("elapsed_ms", "id")}
+    return json.dumps(y, sort_keys=True)
+assert canon(by_id["1-valid-a"]) == canon(by_id["10-valid-b"]), "non-deterministic valid response"
+assert canon(by_id["8-bb-gap-a"]) == canon(by_id["9-bb-gap-b"]), "non-deterministic witness response"
+print("stdio daemon: all 6 properties verified")
+
+# UDS --socket round-trip + SIGTERM unlink check
+sock_path = Path(os.environ["TMPDIR"]) / "g.sock"
+assert len(str(sock_path)) <= 103, f"socket path too long: {sock_path}"
+dproc = subprocess.Popen([BIN, "daemon", "--datum-root", str(ROOT), "--socket", str(sock_path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+try:
+    for _ in range(200):
+        if sock_path.exists():
+            break
+        time.sleep(0.01)
+    assert sock_path.exists(), "socket not created"
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.connect(str(sock_path))
+        uds_req = {"schema": "carat.grade.request/1", "id": "uds-1", "module": "ratelimit", "datum_header": "examples/ratelimit.h", "candidate_c": rl_c, "mode": "check"}
+        s.sendall((json.dumps(uds_req) + "\n").encode())
+        buf = b""
+        while b"\n" not in buf:
+            chunk = s.recv(4096)
+            if not chunk: break
+            buf += chunk
+    ur = json.loads(buf.split(b"\n", 1)[0].decode())
+    check_resp(ur)
+    assert ur["verdict"] == "pass" and ur["reward"] == 1.0, ur
+    dproc.send_signal(signal.SIGTERM)
+    assert dproc.wait(timeout=10) == 0, f"SIGTERM exit {dproc.returncode}"
+    assert not sock_path.exists(), "socket not unlinked on SIGTERM"
+finally:
+    if dproc.poll() is None:
+        dproc.kill()
+        dproc.wait()
+print("UDS daemon: round-trip + SIGTERM unlink verified")
+PY
               runHook postBuild
             '';
             installPhase = ''

@@ -23,22 +23,42 @@ jobs:
       - name: Flake checks
         run: nix flake check --print-build-logs --max-silent-time 600
 
-      - name: buildDatum closures have no bun
+      - name: Closure hygiene (zero bun; zero zig/wasmtime in carat)
         run: |
           set -euo pipefail
           bun_pat='[-/]bun(-|$)'
-          for name in build-datum-ratelimit build-datum-spsc-ring carat-ffi-test; do
-            check=".#checks.x86_64-linux.$name"
-            if nix path-info -r "$check" | grep -qiE "$bun_pat"; then
-              echo "::error::bun found in $name output closure"
-              nix path-info -r "$check" | grep -iE "$bun_pat"
+          for ref in \
+            ".#checks.x86_64-linux.build-datum-ratelimit" \
+            ".#checks.x86_64-linux.build-datum-spsc-ring" \
+            ".#checks.x86_64-linux.carat-ffi-test" \
+            ".#packages.x86_64-linux.carat-grader" \
+            ".#checks.x86_64-linux.carat-grader-test"; do
+            if nix path-info -r "$ref" | grep -qiE "$bun_pat"; then
+              echo "::error::bun found in $ref output closure"
+              nix path-info -r "$ref" | grep -iE "$bun_pat"
               exit 1
             fi
-            drv=$(nix path-info --derivation "$check")
+            drv=$(nix path-info --derivation "$ref")
             if nix path-info -r "$drv" | grep -qiE "$bun_pat"; then
-              echo "::error::bun found in $name derivation input closure"
+              echo "::error::bun found in $ref derivation input closure"
               nix path-info -r "$drv" | grep -iE "$bun_pat"
               exit 1
             fi
-            echo "$name output and derivation closures are bun-free"
+            echo "$ref output and derivation closures are bun-free"
           done
+
+          carat_ref=".#packages.x86_64-linux.carat"
+          for bad in '[-/]bun(-|$)' '[-/]zig(-|$)' '[-/]wasmtime(-|$)'; do
+            if nix path-info -r "$carat_ref" | grep -qiE "$bad"; then
+              echo "::error::$bad found in $carat_ref output closure"
+              nix path-info -r "$carat_ref" | grep -iE "$bad"
+              exit 1
+            fi
+            drv=$(nix path-info --derivation "$carat_ref")
+            if nix path-info -r "$drv" | grep -qiE "$bad"; then
+              echo "::error::$bad found in $carat_ref derivation input closure"
+              nix path-info -r "$drv" | grep -iE "$bad"
+              exit 1
+            fi
+          done
+          echo "$carat_ref output and derivation closures are bun/zig/wasmtime-free"
