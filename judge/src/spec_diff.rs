@@ -1527,7 +1527,7 @@ mod tests {
     fn run_harness_bin_abnormal_exit_returns_unknown_not_clear() {
         let obj = serde_json::Map::new();
         let secs = || 0.01;
-        let v = run_harness_bin(Path::new("/usr/bin/false"), &["bytebuf_join"], &secs, &obj);
+        let v = run_harness_bin(Path::new("false"), &["bytebuf_join"], &secs, &obj);
         assert_eq!(v.get("verdict").and_then(|x| x.as_str()), Some("unknown"));
         assert!(v
             .get("why")
@@ -1541,7 +1541,7 @@ mod tests {
     fn run_harness_bin_clean_exit_returns_clear() {
         let obj = serde_json::Map::new();
         let secs = || 0.01;
-        let v = run_harness_bin(Path::new("/usr/bin/true"), &["bytebuf_join"], &secs, &obj);
+        let v = run_harness_bin(Path::new("true"), &["bytebuf_join"], &secs, &obj);
         assert_eq!(v.get("verdict").and_then(|x| x.as_str()), Some("clear"));
     }
 
