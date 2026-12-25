@@ -55,7 +55,14 @@ mutation:
 spec:
   # Each acknowledged spec gap: { file, line, mutator, reason, expires }. A gap is
   # a mutant that changes what a public function does while every claim holds.
-  acks: []
+  acks:
+    - { file: examples/bytebuf.c, line: 47, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "genuine Stage-2 gap (bytebuf_join): bytebuf.h has no law for bytebuf_join; law_bytebuf_join deferred post-m4a to keep datum.lock and tests/golden/*.json frozen" }
+    - { file: examples/bytebuf.c, line: 47, mutator: CONDITIONALS_NEGATION, expires: "2027-03-01", reason: "genuine Stage-2 gap (bytebuf_join): bytebuf.h has no law for bytebuf_join; law_bytebuf_join deferred post-m4a to keep datum.lock and tests/golden/*.json frozen" }
+    - { file: examples/bytebuf.c, line: 47, mutator: INCREMENT_DECREMENT, expires: "2027-03-01", reason: "genuine Stage-2 gap (bytebuf_join): bytebuf.h has no law for bytebuf_join; law_bytebuf_join deferred post-m4a to keep datum.lock and tests/golden/*.json frozen" }
+    - { file: examples/bytebuf.c, line: 48, mutator: CONDITIONALS_BOUNDARY, expires: "2027-03-01", reason: "genuine Stage-2 gap (bytebuf_join): bytebuf.h has no law for bytebuf_join; law_bytebuf_join deferred post-m4a to keep datum.lock and tests/golden/*.json frozen" }
+    - { file: examples/bytebuf.c, line: 48, mutator: CONDITIONALS_NEGATION, expires: "2027-03-01", reason: "genuine Stage-2 gap (bytebuf_join): bytebuf.h has no law for bytebuf_join; law_bytebuf_join deferred post-m4a to keep datum.lock and tests/golden/*.json frozen (covers both > -> <= and != -> ==)" }
+    - { file: examples/bytebuf.c, line: 48, mutator: INVERT_LOGICAL, expires: "2027-03-01", reason: "genuine Stage-2 gap (bytebuf_join): bytebuf.h has no law for bytebuf_join; law_bytebuf_join deferred post-m4a to keep datum.lock and tests/golden/*.json frozen" }
+    - { file: examples/bytebuf.c, line: 49, mutator: CONDITIONALS_NEGATION, expires: "2027-03-01", reason: "genuine Stage-2 gap (bytebuf_join): bytebuf.h has no law for bytebuf_join; law_bytebuf_join deferred post-m4a to keep datum.lock and tests/golden/*.json frozen" }
 
 laws:
   acks: []               # { law, file, reason, expires } per acknowledged soft instance
